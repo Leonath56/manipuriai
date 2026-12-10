@@ -311,7 +311,7 @@ export const Route = createFileRoute("/api/public/guest-chat")({
                   "google/gemini-3.8-flash",
                   // Output ceiling; a reply that reaches it ends with a
                   // continuation hint instead of a silent cut.
-                  { messages, stream: true, max_tokens: 2048 },
+                  { messages, stream: true, max_tokens: 4096 },
                   { signal: request.signal },
                 );
               } catch (err) {

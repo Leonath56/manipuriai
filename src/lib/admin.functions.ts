@@ -98,6 +98,19 @@ export const getAdminOverview = createServerFn({ method: "GET" })
     };
   });
 
+// Page through a Supabase query so results are not capped at 1000 rows.
+async function fetchAllRows<T>(build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+  const out: T[] = [];
+  const size = 1000;
+  for (let from = 0; ; from += size) {
+    const { data, error } = await build(from, from + size - 1);
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if (!data || data.length < size) break;
+  }
+  return out;
+}
+
 export const listAdminUsers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) => z.object({ search: z.string().optional(), limit: z.number().optional() }).optional().parse(d ?? {}))
@@ -105,42 +118,36 @@ export const listAdminUsers = createServerFn({ method: "GET" })
     const { assertAdmin } = await import("./admin.server");
     await assertAdmin(context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const limit = Math.min(data?.limit ?? 100, 500);
     // Downgrade any paid plans whose validity has ended before listing.
     await supabaseAdmin.rpc("expire_due_subscriptions");
-
-    let q = supabaseAdmin
-      .from("profiles")
-      .select("id, email, username, full_name, age, plan, subscription_status, subscription_start, subscription_end, preferred_language, last_login_at, created_at, avatar_url")
-      .order("created_at", { ascending: false })
-      .limit(limit);
-    if (data?.search) {
-      const s = `%${data.search}%`;
-      q = q.or(`email.ilike.${s},username.ilike.${s},full_name.ilike.${s}`);
-    }
-    const { data: users, error } = await q;
-    if (error) throw new Error(error.message);
+    const s = data?.search ? `%${data.search}%` : null;
+    const users = await fetchAllRows((from, to) => {
+      let q = supabaseAdmin
+        .from("profiles")
+        .select("id, email, username, full_name, age, plan, subscription_status, subscription_start, subscription_end, preferred_language, last_login_at, created_at, avatar_url")
+        .order("created_at", { ascending: false })
+        .range(from, to);
+      if (s) q = q.or(`email.ilike.${s},username.ilike.${s},full_name.ilike.${s}`);
+      return q;
+    });
 
     const ids = (users ?? []).map((u) => u.id);
     if (ids.length === 0) return { users: [] };
 
-    const [{ data: roles }, { data: chatCounts }, { data: msgCounts }, { data: paidRows }] = await Promise.all([
-      supabaseAdmin.from("user_roles").select("user_id, role").in("user_id", ids),
-      supabaseAdmin.from("chats").select("user_id").in("user_id", ids),
-      supabaseAdmin.from("messages").select("user_id").in("user_id", ids),
-      supabaseAdmin
-        .from("payments")
-        .select("user_id, updated_at")
-        .eq("status", "paid")
-        .in("user_id", ids)
-        .order("updated_at", { ascending: true }),
+    const [roles, chatCounts, msgCounts, paidRows] = await Promise.all([
+      fetchAllRows((f, t) => supabaseAdmin.from("user_roles").select("user_id, role").range(f, t)),
+      fetchAllRows((f, t) => supabaseAdmin.from("chats").select("user_id").order("id").range(f, t)),
+      fetchAllRows((f, t) => supabaseAdmin.from("messages").select("user_id").order("id").range(f, t)),
+      fetchAllRows((f, t) =>
+        supabaseAdmin.from("payments").select("user_id, updated_at").eq("status", "paid").order("updated_at", { ascending: true }).range(f, t),
+      ),
     ]);
 
     // Validity derived from paid payments (each payment = 1 month; an early
     // renewal extends from the current end). Used for users upgraded before
     // the subscription window was stored on the profile.
     const paidEnd = new Map<string, Date>();
-    for (const p of paidRows ?? []) {
+    for (const p of paidRows) {
       const paidAt = new Date(p.updated_at);
       const cur = paidEnd.get(p.user_id);
       const start = cur && cur > paidAt ? cur : paidAt;
@@ -150,18 +157,18 @@ export const listAdminUsers = createServerFn({ method: "GET" })
     }
 
     const roleMap = new Map<string, string[]>();
-    for (const r of roles ?? []) {
+    for (const r of roles) {
       const arr = roleMap.get(r.user_id) ?? [];
       arr.push(r.role);
       roleMap.set(r.user_id, arr);
     }
     const chatCount = new Map<string, number>();
-    for (const c of chatCounts ?? []) chatCount.set(c.user_id, (chatCount.get(c.user_id) ?? 0) + 1);
+    for (const c of chatCounts) chatCount.set(c.user_id, (chatCount.get(c.user_id) ?? 0) + 1);
     const msgCount = new Map<string, number>();
-    for (const m of msgCounts ?? []) msgCount.set(m.user_id, (msgCount.get(m.user_id) ?? 0) + 1);
+    for (const m of msgCounts) msgCount.set(m.user_id, (msgCount.get(m.user_id) ?? 0) + 1);
 
     return {
-      users: (users ?? []).map((u) => ({
+      users: users.map((u) => ({
         ...u,
         subscription_end: u.subscription_end ?? (u.plan !== "free" ? paidEnd.get(u.id)?.toISOString() ?? null : null),
         roles: roleMap.get(u.id) ?? [],
@@ -194,31 +201,40 @@ export const getAdminUserConversations = createServerFn({ method: "GET" })
     await assertAdmin(context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    const [{ data: profile }, { data: chats }, { data: messages }] = await Promise.all([
+    const [{ data: profile }, chats] = await Promise.all([
       supabaseAdmin
         .from("profiles")
         .select("id, email, username, full_name")
         .eq("id", data.userId)
         .maybeSingle(),
-      supabaseAdmin
-        .from("chats")
-        .select("id, title, created_at, updated_at")
-        .eq("user_id", data.userId)
-        .order("updated_at", { ascending: false })
-        .limit(200),
+      fetchAllRows((f, t) =>
+        supabaseAdmin
+          .from("chats")
+          .select("id, title, created_at, updated_at")
+          .eq("user_id", data.userId)
+          .order("updated_at", { ascending: false })
+          .range(f, t),
+      ),
+    ]);
+    return { profile: profile ?? null, chats };
+  });
+
+export const getAdminChatMessages = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ chatId: z.string() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { assertAdmin } = await import("./admin.server");
+    await assertAdmin(context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const messages = await fetchAllRows((f, t) =>
       supabaseAdmin
         .from("messages")
         .select("id, chat_id, role, content, created_at")
-        .eq("user_id", data.userId)
+        .eq("chat_id", data.chatId)
         .order("created_at", { ascending: true })
-        .limit(2000),
-    ]);
-
-    return {
-      profile: profile ?? null,
-      chats: chats ?? [],
-      messages: messages ?? [],
-    };
+        .range(f, t),
+    );
+    return { messages };
   });
 
 export const listGuestTrialSessions = createServerFn({ method: "GET" })
@@ -227,13 +243,14 @@ export const listGuestTrialSessions = createServerFn({ method: "GET" })
     const { assertAdmin } = await import("./admin.server");
     await assertAdmin(context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data, error } = await supabaseAdmin
-      .from("guest_sessions")
-      .select("id, guest_id, name, message_count, user_agent, created_at, updated_at")
-      .order("updated_at", { ascending: false })
-      .limit(200);
-    if (error) throw new Error(error.message);
-    return { sessions: data ?? [] };
+    const sessions = await fetchAllRows((f, t) =>
+      supabaseAdmin
+        .from("guest_sessions")
+        .select("id, guest_id, name, message_count, user_agent, created_at, updated_at")
+        .order("updated_at", { ascending: false })
+        .range(f, t),
+    );
+    return { sessions };
   });
 
 export const getGuestTrialMessages = createServerFn({ method: "GET" })
@@ -254,7 +271,7 @@ export const getGuestTrialMessages = createServerFn({ method: "GET" })
         .select("id, role, content, created_at")
         .eq("guest_session_id", data.sessionId)
         .order("created_at", { ascending: true })
-        .limit(500),
+        .limit(5000),
     ]);
     return { session: session ?? null, messages: messages ?? [] };
   });

@@ -38,7 +38,7 @@ const HISTORY_CHAR_LIMIT = 900;
 // Output-token ceilings. These are ceilings, not targets: normal replies end
 // long before them. A reply that hits the ceiling ends with a continuation
 // hint instead of being silently cut (see finishReason === "length" below).
-const MAX_OUTPUT_TOKENS_BY_MODE = { instant: 2048, think: 4096 } as const;
+const MAX_OUTPUT_TOKENS_BY_MODE = { instant: 4096, think: 8192 } as const;
 
 // Bare model ids as Google sees them — used for usage logging and pricing.
 const GEMINI_MODEL_BY_MODE = { instant: "gemini-3.8-flash", think: "gemini-3.1-pro-preview" } as const;

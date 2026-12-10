@@ -166,7 +166,7 @@ export const sendMessage = createServerFn({ method: "POST" })
 
     const resp = await fetchChatCompletion(MODEL_BY_MODE[data.mode], {
       messages,
-      max_tokens: data.mode === "think" ? 4096 : 2048,
+      max_tokens: data.mode === "think" ? 8192 : 4096,
     });
 
     if (!resp.ok) {

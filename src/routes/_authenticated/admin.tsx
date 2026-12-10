@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { isAdmin, getAdminOverview, listAdminUsers, listAdminCorrections, getAdminUserConversations, listGuestTrialSessions, getGuestTrialMessages, listMcpServers, addMcpServer, toggleMcpServer, deleteMcpServer, getGeminiUsage } from "@/lib/admin.functions";
+import { isAdmin, getAdminOverview, listAdminUsers, listAdminCorrections, getAdminUserConversations, getAdminChatMessages, listGuestTrialSessions, getGuestTrialMessages, listMcpServers, addMcpServer, toggleMcpServer, deleteMcpServer, getGeminiUsage } from "@/lib/admin.functions";
 import { ArrowLeft, Users, MessageSquare, Sparkles, ShieldAlert, Wand2, UserPlus, Server, Plus, Trash2, Check, X, Info } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { AdminPageSkeleton } from "@/components/skeletons";
@@ -31,6 +31,7 @@ function AdminPage() {
   const usersFn = useServerFn(listAdminUsers);
   const correctionsFn = useServerFn(listAdminCorrections);
   const convosFn = useServerFn(getAdminUserConversations);
+  const chatMsgsFn = useServerFn(getAdminChatMessages);
   const guestsFn = useServerFn(listGuestTrialSessions);
   const guestMsgsFn = useServerFn(getGuestTrialMessages);
   const [search, setSearch] = useState("");
@@ -97,15 +98,17 @@ function AdminPage() {
     enabled: adminQ.data?.isAdmin === true,
   });
 
-  const chatMessages = useMemo(() => {
-    if (!convoQ.data || !selectedChatId) return [];
-    return convoQ.data.messages.filter((m) => m.chat_id === selectedChatId);
-  }, [convoQ.data, selectedChatId]);
+  const chatMsgsQ = useQuery({
+    queryKey: ["admin-chat-messages", selectedChatId],
+    queryFn: () => chatMsgsFn({ data: { chatId: selectedChatId! } }),
+    enabled: !!selectedChatId && adminQ.data?.isAdmin === true,
+  });
+  const chatMessages = chatMsgsQ.data?.messages ?? [];
 
   // Auto-select first chat when data loads
   useEffect(() => {
     if (convoQ.data && convoQ.data.chats.length > 0 && !selectedChatId) {
-      setSelectedChatId(convoQ.data.chats[0].id);
+      setSelectedChatId(convoQ.data.chats[0]?.id ?? null);
     }
   }, [convoQ.data, selectedChatId]);
 
@@ -234,7 +237,7 @@ function AdminPage() {
 
         <Card className="p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">Users</h2>
+            <h2 className="text-lg font-semibold">Logged-in users <span className="text-sm font-normal text-muted-foreground">({usersQ.data?.users.length ?? 0})</span></h2>
             <Input
               placeholder="Search email, username, name…"
               value={search}
@@ -242,9 +245,9 @@ function AdminPage() {
               className="max-w-xs"
             />
           </div>
-          <div className="overflow-x-auto">
+          <div className="max-h-[70vh] overflow-auto rounded-md border border-border/40">
             <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase text-muted-foreground">
+              <thead className="sticky top-0 z-10 bg-card text-left text-xs uppercase text-muted-foreground">
                 <tr>
                   <th className="py-2 pr-3">User</th>
                   <th className="py-2 pr-3">Email</th>
@@ -350,7 +353,7 @@ function AdminPage() {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase text-muted-foreground">
+              <thead className="sticky top-0 z-10 bg-card text-left text-xs uppercase text-muted-foreground">
                 <tr>
                   <th className="py-2 pr-3">Name</th>
                   <th className="py-2 pr-3">URL</th>
@@ -424,9 +427,9 @@ function AdminPage() {
             </div>
             <Badge variant="secondary">{guestsQ.data?.sessions.length ?? 0}</Badge>
           </div>
-          <div className="overflow-x-auto">
+          <div className="max-h-[70vh] overflow-auto rounded-md border border-border/40">
             <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase text-muted-foreground">
+              <thead className="sticky top-0 z-10 bg-card text-left text-xs uppercase text-muted-foreground">
                 <tr>
                   <th className="py-2 pr-3">Name</th>
                   <th className="py-2 pr-3">Msgs</th>
@@ -501,8 +504,8 @@ function AdminPage() {
                 : "Conversations"}
             </DialogTitle>
           </DialogHeader>
-          <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] h-[70vh]">
-            <div className="border-r border-border/40 overflow-y-auto">
+          <div className="grid grid-cols-1 grid-rows-[35%_1fr] md:grid-rows-1 md:grid-cols-[240px_1fr] h-[75vh] min-h-0">
+            <div className="border-b md:border-b-0 md:border-r border-border/40 overflow-y-auto min-h-0">
               {convoQ.isLoading && <div className="p-4 text-sm text-muted-foreground">Loading…</div>}
               {(convoQ.data?.chats ?? []).map((c) => (
                 <button
@@ -518,8 +521,10 @@ function AdminPage() {
                 <div className="p-4 text-sm text-muted-foreground">No chats.</div>
               )}
             </div>
-            <div className="overflow-y-auto p-4 space-y-3">
-              {chatMessages.length === 0 && !convoQ.isLoading && (
+            <div className="overflow-y-auto p-4 space-y-3 min-h-0">
+              {chatMsgsQ.isLoading && <div className="text-sm text-muted-foreground">Loading…</div>}
+              {chatMsgsQ.isError && <div className="text-sm text-destructive">Could not load messages. <button className="underline" onClick={() => chatMsgsQ.refetch()}>Retry</button></div>}
+              {chatMessages.length === 0 && !convoQ.isLoading && !chatMsgsQ.isLoading && !chatMsgsQ.isError && (
                 <div className="text-sm text-muted-foreground">Select a chat to view messages.</div>
               )}
               {chatMessages.map((m) => (
