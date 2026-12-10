@@ -26,6 +26,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -57,6 +58,7 @@ export type Database = {
           usage_date: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           message_count?: number
           updated_at?: string
@@ -89,6 +91,7 @@ export type Database = {
           total_tokens: number
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           api_calls?: number
           cost_estimate_inr?: number
@@ -133,6 +136,7 @@ export type Database = {
           id: string
           role: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
@@ -168,6 +172,7 @@ export type Database = {
           updated_at: string
           user_agent: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           guest_id: string
@@ -197,6 +202,7 @@ export type Database = {
           used: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           period_start?: string
           updated_at?: string
@@ -224,6 +230,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           chat_id?: string | null
           corrected_text: string
@@ -277,6 +284,7 @@ export type Database = {
           url: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           api_key?: string | null
           created_at?: string | null
@@ -310,6 +318,7 @@ export type Database = {
           role: Database["public"]["Enums"]["message_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           chat_id: string
           content: string
@@ -350,6 +359,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount_paise: number
           created_at?: string
@@ -395,6 +405,7 @@ export type Database = {
           updated_at: string
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           age?: number | null
           avatar_url?: string | null
@@ -441,6 +452,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           favorite_topics?: string[]
@@ -472,6 +484,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -500,7 +513,10 @@ export type Database = {
         }
         Returns: number
       }
-      expire_due_subscriptions: { Args: never; Returns: number }
+      expire_due_subscriptions: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       get_effective_plan: {
         Args: { _user_id: string }
         Returns: {
