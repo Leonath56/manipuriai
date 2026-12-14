@@ -134,10 +134,12 @@ export const listAdminUsers = createServerFn({ method: "GET" })
     const ids = (users ?? []).map((u) => u.id);
     if (ids.length === 0) return { users: [] };
 
-    const [roles, chatCounts, msgCounts, paidRows] = await Promise.all([
+    const [roles, activityRows, paidRows] = await Promise.all([
       fetchAllRows((f, t) => supabaseAdmin.from("user_roles").select("user_id, role").range(f, t)),
-      fetchAllRows((f, t) => supabaseAdmin.from("chats").select("user_id").order("id").range(f, t)),
-      fetchAllRows((f, t) => supabaseAdmin.from("messages").select("user_id").order("id").range(f, t)),
+      // Count in Postgres: never download every chat/message just to total it.
+      fetchAllRows((f, t) =>
+        supabaseAdmin.rpc("get_admin_user_activity", { user_ids: ids }).order("user_id").range(f, t),
+      ),
       fetchAllRows((f, t) =>
         supabaseAdmin.from("payments").select("user_id, updated_at").eq("status", "paid").order("updated_at", { ascending: true }).range(f, t),
       ),
@@ -163,9 +165,11 @@ export const listAdminUsers = createServerFn({ method: "GET" })
       roleMap.set(r.user_id, arr);
     }
     const chatCount = new Map<string, number>();
-    for (const c of chatCounts) chatCount.set(c.user_id, (chatCount.get(c.user_id) ?? 0) + 1);
     const msgCount = new Map<string, number>();
-    for (const m of msgCounts) msgCount.set(m.user_id, (msgCount.get(m.user_id) ?? 0) + 1);
+    for (const row of activityRows) {
+      chatCount.set(row.user_id, row.chat_count);
+      msgCount.set(row.user_id, row.message_count);
+    }
 
     return {
       users: users.map((u) => ({

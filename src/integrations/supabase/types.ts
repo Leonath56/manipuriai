@@ -517,6 +517,14 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      get_admin_user_activity: {
+        Args: { user_ids: string[] }
+        Returns: {
+          chat_count: number
+          message_count: number
+          user_id: string
+        }[]
+      }
       get_effective_plan: {
         Args: { _user_id: string }
         Returns: {
