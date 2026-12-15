@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
+import { adminSearchFilter } from "./security-policy";
 
 // Intentionally NOT using requireSupabaseAuth: this is called from the shell on
 // every page (including right after sign-out), where no bearer token exists.
@@ -120,14 +121,14 @@ export const listAdminUsers = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     // Downgrade any paid plans whose validity has ended before listing.
     await supabaseAdmin.rpc("expire_due_subscriptions");
-    const s = data?.search ? `%${data.search}%` : null;
+    const s = data?.search?.trim() ? adminSearchFilter(data.search) : null;
     const users = await fetchAllRows((from, to) => {
       let q = supabaseAdmin
         .from("profiles")
         .select("id, email, username, full_name, age, plan, subscription_status, subscription_start, subscription_end, preferred_language, last_login_at, created_at, avatar_url")
         .order("created_at", { ascending: false })
         .range(from, to);
-      if (s) q = q.or(`email.ilike.${s},username.ilike.${s},full_name.ilike.${s}`);
+      if (s) q = q.or(s);
       return q;
     });
 

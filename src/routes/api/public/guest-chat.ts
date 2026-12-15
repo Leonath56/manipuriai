@@ -4,6 +4,8 @@ import { fetchChatCompletion } from "@/lib/ai-provider.server";
 import { validateImageInputs } from "@/lib/image-input";
 import { resolveReplyLanguage } from "@/lib/reply-language";
 import { extractStreamUsage, logGeminiUsage, type UsageMetadata } from "@/lib/gemini-usage.server";
+import { trialToken, trialSessionId, trialCookie, isSameOriginTrialRequest } from "@/lib/trial-session.server";
+import { conversationTurns } from "@/lib/security-policy";
 
 const GUEST_FREE_LIMIT = 3;
 const GUEST_MAX_IMAGES = 4;
@@ -38,16 +40,6 @@ const BodySchema = z.object({
      */
     .transform(foldControlChars)
     .refine((s) => s.length > 0, "Name required"),
-  guestId: z.string().trim().min(4).max(80),
-  history: z
-    .array(
-      z.object({
-        role: z.enum(["user", "assistant"]),
-        content: z.string().max(4000),
-      }),
-    )
-    .max(10)
-    .default([]),
   message: z.string().trim().min(1).max(2000),
   language: z.enum(["auto", "mni", "mni-mtei", "en"]).default("auto"),
   mode: z.enum(["instant", "think"]).default("instant"),
@@ -200,8 +192,15 @@ Be warm and helpful, and remain neutral and respectful on ethnic, religious, or 
 export const Route = createFileRoute("/api/public/guest-chat")({
   server: {
     handlers: {
+      GET: async ({ request }) => {
+        if (!isSameOriginTrialRequest(request)) return new Response("Forbidden", { status: 403 });
+        return Response.json({ ready: true }, { headers: { "Set-Cookie": trialCookie(request), "Cache-Control": "no-store" } });
+      },
       POST: async ({ request }) => {
         try {
+          if (!isSameOriginTrialRequest(request)) return new Response("Forbidden", { status: 403 });
+          const token = trialToken(request);
+          if (!token) return Response.json({ error: "Please reopen the trial page and try again." }, { status: 401 });
           if (!process.env.GEMINI_API_KEY) {
             return new Response("Google Gemini is not configured. Please contact the app owner.", { status: 503 });
           }
@@ -229,7 +228,7 @@ export const Route = createFileRoute("/api/public/guest-chat")({
           // Server-enforced free-trial limit. Do NOT trust any client counter.
           // Spent before the model runs, and refunded below if nothing streamed.
           const reservation = await reserveGuestMessage({
-            guestId: body.guestId,
+            guestId: await trialSessionId(token),
             name: body.name,
             userAgent: ua,
             ipHint,
@@ -244,6 +243,13 @@ export const Route = createFileRoute("/api/public/guest-chat")({
             );
           }
           const sessionId = reservation.sessionId;
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const { data: savedHistory, error: historyError } = await supabaseAdmin.from("guest_messages")
+            .select("role, content").eq("guest_session_id", sessionId).order("created_at", { ascending: false }).limit(6);
+          if (historyError) {
+            await releaseGuestMessage(sessionId);
+            return Response.json({ error: "Your trial history couldn't load. Please try again." }, { status: 503 });
+          }
 
           const replyLanguage = resolveReplyLanguage(body.language, body.message);
           const languageHint =
@@ -260,7 +266,7 @@ export const Route = createFileRoute("/api/public/guest-chat")({
           // cast away.
           const messages: { role: string; content: string | Record<string, unknown>[] }[] = [
             { role: "system", content: SYSTEM_PROMPT + userInfo + languageHint },
-            ...body.history.map((m) => ({ role: m.role, content: m.content })),
+            ...conversationTurns(savedHistory ?? []).reverse().map((m) => ({ role: m.role, content: m.content.slice(0, 4000) })),
             {
               role: "user",
               content: images.length

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { PLAN_LIMITS, todayIst, type Plan } from "./plans";
 import { fetchChatCompletion } from "./ai-provider.server";
 import { extractUsage, logGeminiUsage } from "./gemini-usage.server";
+import { conversationTurns } from "./security-policy";
 
 const SendMessageInput = z.object({
   chatId: z.string().uuid().nullable(),
@@ -161,7 +162,7 @@ export const sendMessage = createServerFn({ method: "POST" })
 
     const messages = [
       { role: "system", content: SYSTEM_PROMPT + languageHint },
-      ...(history ?? []).map((m) => ({ role: m.role, content: m.content })),
+      ...conversationTurns(history ?? []).map((m) => ({ role: m.role, content: m.content })),
     ];
 
     const resp = await fetchChatCompletion(MODEL_BY_MODE[data.mode], {
@@ -191,7 +192,7 @@ export const sendMessage = createServerFn({ method: "POST" })
     const reply = rawReply.replace(/pangbageda/gi, "mateng pangjouge");
 
     // Save assistant reply
-    await supabase.from("messages").insert({
+    await supabaseAdmin.from("messages").insert({
       chat_id: chatId,
       user_id: userId,
       role: "assistant",

@@ -1,5 +1,7 @@
 
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 
 /**
  * MCP (Model Context Protocol) Client Implementation
@@ -148,9 +150,10 @@ export async function callMcpTool(
   }
 }
 
-export async function getActiveMcpServers() {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data, error } = await supabaseAdmin
+export async function getActiveMcpServers(client: SupabaseClient<Database>, userId: string) {
+  const { data: role, error: roleError } = await client.from("user_roles").select("role").eq("user_id", userId).eq("role", "admin").maybeSingle();
+  if (roleError || !role) return [];
+  const { data, error } = await client
     .from("mcp_servers")
     .select("*")
     .eq("is_active", true);
@@ -161,4 +164,12 @@ export async function getActiveMcpServers() {
   }
   
   return data || [];
+}
+
+/** Recheck role, active state and credentials at execution, not discovery. */
+export async function callAuthorizedMcpTool(client: SupabaseClient<Database>, userId: string, serverId: string, toolName: string, args: Record<string, unknown>) {
+  const servers = await getActiveMcpServers(client, userId);
+  const server = servers.find((row) => row.id === serverId);
+  if (!server) throw new Error("Integration access is unavailable or disabled.");
+  return callMcpTool(server.url, toolName, args, server.api_key || undefined);
 }

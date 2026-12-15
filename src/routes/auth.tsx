@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { Loader2, Send } from "lucide-react";
+import { safeReturnPath } from "@/lib/security-policy";
 
 const searchSchema = z.object({
   mode: z.enum(["signin", "signup", "forgot"]).optional(),
@@ -24,6 +25,7 @@ export const Route = createFileRoute("/auth")({
       { title: "Sign in — Manipuri AI" },
       { name: "description", content: "Sign in or create a free Manipuri AI account to chat in Meiteilon and English, save your history and unlock voice mode." },
       { property: "og:title", content: "Sign in to Manipuri AI" },
+      { property: "og:type", content: "website" },
       { property: "og:description", content: "Create a free account to chat in Meiteilon and English, save history and unlock voice mode." },
       { property: "og:image", content: "https://manipuriai.online/og-image.jpg?v=6" },
       { property: "og:url", content: "https://manipuriai.online/auth" },
@@ -42,10 +44,7 @@ function AuthPage() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<"signin" | "signup" | "forgot">(search.mode ?? "signin");
   // Same-origin relative path to return to after auth (used by the OAuth consent flow).
-  const nextPath =
-    typeof search.next === "string" && search.next.startsWith("/") && !search.next.startsWith("//")
-      ? search.next
-      : null;
+  const nextPath = safeReturnPath(search.next);
   const goNext = () => {
     if (nextPath) window.location.replace(nextPath);
     else navigate({ to: "/chat" });
@@ -114,7 +113,7 @@ function AuthPage() {
       email,
       password,
       options: {
-        emailRedirectTo: `${window.location.origin}${nextPath ?? "/chat"}`,
+        emailRedirectTo: `${window.location.origin}/auth${nextPath ? `?next=${encodeURIComponent(nextPath)}` : ""}`,
         data: { full_name: fullName, username, age: ageNum },
       },
     });

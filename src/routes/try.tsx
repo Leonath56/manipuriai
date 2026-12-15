@@ -14,21 +14,10 @@ import { toast } from "sonner";
 const GUEST_LIMIT = 3;
 const NAME_KEY = "manipuri_guest_name";
 const COUNT_KEY = "manipuri_guest_count";
-const GUEST_ID_KEY = "manipuri_guest_id";
 
 type Msg = { role: "user" | "assistant"; content: string; images?: string[] };
 type Language = "auto" | "mni" | "mni-mtei" | "en";
 type Mode = "instant" | "think";
-
-function getOrCreateGuestId(): string {
-  if (typeof window === "undefined") return "";
-  let id = localStorage.getItem(GUEST_ID_KEY);
-  if (!id) {
-    id = crypto.randomUUID?.() ?? `g_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    localStorage.setItem(GUEST_ID_KEY, id);
-  }
-  return id;
-}
 
 function hasPersistedSession() {
   if (typeof window === "undefined") return false;
@@ -219,10 +208,6 @@ function TryPage() {
     if (count >= GUEST_LIMIT) return signIn();
 
     const sentImages = [...images];
-    const history = messages.slice(-6).map((message) => ({
-      role: message.role,
-      content: message.images?.length ? `${message.content}\n\n[attached image]` : message.content,
-    }));
     const assistantIndex = messages.length + 1;
     setMessages((current) => [
       ...current,
@@ -234,13 +219,13 @@ function TryPage() {
     setLoading(true);
 
     try {
+      const session = await fetch("/api/public/guest-chat", { credentials: "same-origin", cache: "no-store" });
+      if (!session.ok) throw new Error("Your trial session couldn't start. Please try again.");
       const response = await fetch("/api/public/guest-chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name,
-          guestId: getOrCreateGuestId(),
-          history,
           message: sentImages.length ? `${text}\n\n[attached image]` : text,
           images: sentImages,
           language: lang,

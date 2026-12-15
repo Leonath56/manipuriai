@@ -5,7 +5,8 @@ import { PLAN_LIMITS, todayIst, type Plan } from "@/lib/plans";
 import { parseImageRequest } from "@/lib/image-intent";
 import { validateImageInputs } from "@/lib/image-input";
 import { fetchChatCompletion, fetchLegacyChatCompletion, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
-import { getActiveMcpServers, listMcpTools, callMcpTool } from "@/lib/mcp-client.server";
+import { getActiveMcpServers, listMcpTools, callAuthorizedMcpTool } from "@/lib/mcp-client.server";
+import { conversationTurns } from "@/lib/security-policy";
 import { resolveReplyLanguage } from "@/lib/reply-language";
 import {
   extractUsage,
@@ -251,32 +252,18 @@ type McpToolDescriptor = {
   name: string;
   description?: string;
   inputSchema?: unknown;
-  serverUrl: string;
-  apiKey: string | null;
+  serverId: string;
 };
 
-// MCP tool discovery used to run on every single chat request: one query for
-// the server list plus a live `tools/list` round-trip per server, all before
-// the model call could start. Cache it — tool definitions change rarely, and
-// this was pure time-to-first-token.
-const MCP_TOOLS_TTL_MS = 60_000;
-let mcpToolsCache: { at: number; tools: McpToolDescriptor[] } | null = null;
-let mcpToolsInflight: Promise<McpToolDescriptor[]> | null = null;
-
-async function loadMcpTools(): Promise<McpToolDescriptor[]> {
-  const now = Date.now();
-  if (mcpToolsCache && now - mcpToolsCache.at < MCP_TOOLS_TTL_MS) return mcpToolsCache.tools;
-  if (mcpToolsInflight) return mcpToolsInflight;
-
-  mcpToolsInflight = (async () => {
+async function loadMcpTools(client: Parameters<typeof getActiveMcpServers>[0], userId: string): Promise<McpToolDescriptor[]> {
     try {
-      const servers = await getActiveMcpServers();
+      const servers = await getActiveMcpServers(client, userId);
       if (!servers.length) return [];
       const perServer = await Promise.all(
         servers.map(async (server) => {
           try {
             const tools = await listMcpTools(server.url, server.api_key || undefined);
-            return tools.map((t) => ({ ...t, serverUrl: server.url, apiKey: server.api_key }));
+            return tools.map((t) => ({ ...t, serverId: server.id }));
           } catch {
             // One unreachable MCP server must not break chat.
             return [];
@@ -287,15 +274,6 @@ async function loadMcpTools(): Promise<McpToolDescriptor[]> {
     } catch {
       return [];
     }
-  })();
-
-  try {
-    const tools = await mcpToolsInflight;
-    mcpToolsCache = { at: Date.now(), tools };
-    return tools;
-  } finally {
-    mcpToolsInflight = null;
-  }
 }
 
 export const Route = createFileRoute("/api/chat")({
@@ -571,7 +549,7 @@ export const Route = createFileRoute("/api/chat")({
                     // question/answer order non-deterministic on reload.
                     const userAt = new Date();
                     const assistantAt = new Date(userAt.getTime() + 1);
-                    await supabase.from("messages").insert([
+                    await supabaseAdmin.from("messages").insert([
                       { chat_id: finalChatId, user_id: userId, role: "user", content: storedUserText, created_at: userAt.toISOString() },
                       { chat_id: finalChatId, user_id: userId, role: "assistant", content: assistantContent, created_at: assistantAt.toISOString() },
                     ]);
@@ -638,9 +616,8 @@ export const Route = createFileRoute("/api/chat")({
               .select("name, language, occupation, interests, favorite_topics, notes")
               .eq("user_id", userId)
               .maybeSingle(),
-            // Tool discovery is cached (see mcp-client.server) so this no longer
-            // costs a live round-trip to every MCP server on every message.
-            shouldLoadMcpTools ? loadMcpTools() : Promise.resolve([]),
+            // Only authorized administrators discover shared integration tools.
+            shouldLoadMcpTools ? loadMcpTools(supabase, userId) : Promise.resolve([]),
             chatOwnedPromise,
             // Total turn count drives the rolling-summary gate: long chats send
             // a compact summary of the old turns instead of nothing at all.
@@ -658,7 +635,7 @@ export const Route = createFileRoute("/api/chat")({
           const summarizedCount = (chatRow.summarized_count as number | null) ?? 0;
           const totalMessageCount = countRes.count ?? 0;
           const omitIds = new Set(body.omitMessageIds);
-          const history = (historyRes.data ?? [])
+          const history = conversationTurns(historyRes.data ?? [])
             .filter((m) => !omitIds.has(m.id))
             .slice(0, HISTORY_MESSAGE_LIMIT)
             .reverse();
@@ -821,7 +798,7 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
                   // timestamp, which left the UI sorting them non-deterministically.
                   const userAt = new Date();
                   const assistantAt = new Date(userAt.getTime() + 1);
-                  await supabase.from("messages").insert([
+                  await supabaseAdmin.from("messages").insert([
                     { chat_id: finalChatId, user_id: userId, role: "user", content: storedUserText, created_at: userAt.toISOString() },
                     { chat_id: finalChatId, user_id: userId, role: "assistant", content: corrected, created_at: assistantAt.toISOString() },
                   ]);
@@ -999,7 +976,7 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
                       try {
                         // Indicate tool usage to the user
                         safeEnqueue(encoder.encode(`\n\n> [Tool: ${name}]\n\n`));
-                        const result = await callMcpTool(mcpTool.serverUrl, name, args, mcpTool.apiKey || undefined);
+                        const result = await callAuthorizedMcpTool(supabase, userId, mcpTool.serverId, name, args);
                         toolResults.push({
                           role: "tool",
                           tool_call_id: tc.id,
