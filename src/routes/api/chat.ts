@@ -446,6 +446,11 @@ export const Route = createFileRoute("/api/chat")({
             ).then(({ data }) => data);
           }
 
+          if (!chatId) {
+            await refundQuota();
+            return new Response("Chat not found", { status: 404 });
+          }
+
           const imageRequest = !hasImages && body.message ? parseImageRequest(body.message) : null;
           if (imageRequest) {
             if (!(await chatOwnedPromise)) return new Response("Chat not found", { status: 404 });
@@ -1192,7 +1197,7 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
                     });
                     const summary: string = (j.choices?.[0]?.message?.content ?? "").trim();
                     if (!summary) return;
-                    await supabase
+                    await supabaseAdmin
                       .from("chats")
                       .update({ summary: summary.slice(0, 2000), summarized_count: olderCount })
                       .eq("id", finalChatId);

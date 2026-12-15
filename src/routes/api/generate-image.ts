@@ -69,6 +69,10 @@ export const Route = createFileRoute("/api/generate-image")({
           const { data: userRes, error: userErr } = await supabase.auth.getUser();
           if (userErr || !userRes.user) return new Response("Unauthorized", { status: 401 });
           const userId = userRes.user.id;
+          if (body.chatId) {
+            const { data: ownedChat } = await supabase.from("chats").select("id").eq("id", body.chatId).eq("user_id", userId).maybeSingle();
+            if (!ownedChat) return new Response("Chat not found", { status: 404 });
+          }
 
           // Paid feature: image generation is Pro/Max only. Resolved through
           // get_effective_plan so an expired subscription is caught and
@@ -235,6 +239,8 @@ export const Route = createFileRoute("/api/generate-image")({
             chatId = chat.id;
           }
 
+          if (!chatId) return new Response("Chat not found", { status: 404 });
+
           // Store metadata in assistant message so the client can render controls.
           // Format: fenced JSON block + markdown images for graceful fallback.
           const meta = {
@@ -252,7 +258,7 @@ export const Route = createFileRoute("/api/generate-image")({
             dataUrls.map((u) => `![${body.prompt}](${u})`).join("\n");
 
           const nowIso = new Date().toISOString();
-          const { error: insertErr } = await supabase.from("messages").insert([
+          const { error: insertErr } = await supabaseAdmin.from("messages").insert([
             { chat_id: chatId, user_id: userId, role: "user", content: body.prompt },
             { chat_id: chatId, user_id: userId, role: "assistant", content: assistantContent },
           ]);

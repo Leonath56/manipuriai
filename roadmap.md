@@ -4,8 +4,8 @@
 - [x] Verify model IDs, provider regression tests, and signed-in/guest streaming flows.
 - [x] Report changed files, models, and test results.
 # Selected security fixes
-- [ ] Protect subscription dates and saved message roles.
-- [ ] Authorize integrations and recheck active access before execution.
-- [ ] Bind trial sessions to private cookies and use stored history.
-- [ ] Sanitize sign-in destinations and admin search.
-- [ ] Test boundaries and update selected security findings.
+- [x] Protect subscription dates and saved message roles.
+- [x] Authorize integrations and recheck active access before execution.
+- [x] Bind trial sessions to private cookies and use stored history.
+- [x] Sanitize sign-in destinations and admin search.
+- [x] Test boundaries and update selected security findings. Nine fixed; two intentional public-trial warnings remain active.

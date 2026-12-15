@@ -43,6 +43,13 @@
       "when": 1797317873203,
       "tag": "0005_protect_subscription_fields_and_message_authority",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797317991576,
+      "tag": "0006_protect_generated_chat_summaries",
+      "breakpoints": true
     }
   ]
 }
