@@ -50,6 +50,13 @@
       "when": 1797317991576,
       "tag": "0006_protect_generated_chat_summaries",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797393350894,
+      "tag": "0007_allow_signup_with_duplicate_usernames",
+      "breakpoints": true
     }
   ]
 }
