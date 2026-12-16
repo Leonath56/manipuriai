@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { PLAN_LIMITS, todayIst, type Plan } from "@/lib/plans";
 import { parseImageRequest } from "@/lib/image-intent";
+import { imageGenerationPlanError } from "@/lib/image-access";
 import { validateImageInputs } from "@/lib/image-input";
 import { fetchChatCompletion, fetchLegacyChatCompletion, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
 import { getActiveMcpServers, listMcpTools, callAuthorizedMcpTool } from "@/lib/mcp-client.server";
@@ -288,6 +289,7 @@ export const Route = createFileRoute("/api/chat")({
          * nothing to show for it.
          */
         let refundOnUnhandledFailure: (() => Promise<void>) | null = null;
+        let refundImageOnUnhandledFailure: (() => Promise<void>) | null = null;
         try {
           const SUPABASE_URL = process.env.SUPABASE_URL!;
           const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY!;
@@ -453,9 +455,73 @@ export const Route = createFileRoute("/api/chat")({
 
           const imageRequest = !hasImages && body.message ? parseImageRequest(body.message) : null;
           if (imageRequest) {
-            if (!(await chatOwnedPromise)) return new Response("Chat not found", { status: 404 });
+            if (!(await chatOwnedPromise)) {
+              await refundQuota();
+              return new Response("Chat not found", { status: 404 });
+            }
+
+            // Inline image requests must obey the same paid entitlement as the
+            // dedicated image endpoint. The effective plan is server-derived;
+            // Free and expired subscriptions never reach the paid provider.
+            const imagePlanError = imageGenerationPlanError(
+              plan,
+              effPlanRow?.subscription_status as string | null | undefined,
+            );
+            if (imagePlanError) {
+              await refundQuota();
+              return new Response(JSON.stringify({ error: imagePlanError, upgrade: true }), {
+                status: 402,
+                headers: { "Content-Type": "application/json" },
+              });
+            }
+
+            // One inline image consumes one credit atomically. Fail closed if
+            // the database cannot confirm the allowance, and refund the daily
+            // message charge because no image was generated.
+            const periodStart = effPlanRow?.subscription_start
+              ? String(effPlanRow.subscription_start).slice(0, 10)
+              : undefined;
+            const { data: imageCreditsRemaining, error: imageCreditError } =
+              await supabaseAdmin.rpc("consume_image_credits", {
+                _user_id: userId,
+                _count: 1,
+                _limit: 3,
+                ...(periodStart ? { _period_start: periodStart } : {}),
+              });
+            if (imageCreditError || typeof imageCreditsRemaining !== "number") {
+              console.error("[chat] consume_image_credits failed", imageCreditError);
+              await refundQuota();
+              return new Response(JSON.stringify({ error: "Couldn't check your image credits. Please try again." }), {
+                status: 500,
+                headers: { "Content-Type": "application/json" },
+              });
+            }
+            if (imageCreditsRemaining < 0) {
+              await refundQuota();
+              return new Response(JSON.stringify({
+                error: "You have reached your image generation limit of 3 images. Your image generation credits will reset when your next subscription period begins.",
+              }), {
+                status: 429,
+                headers: { "Content-Type": "application/json" },
+              });
+            }
+
+            let imageCreditCharged = true;
+            const refundImageCredit = async () => {
+              if (!imageCreditCharged) return;
+              imageCreditCharged = false;
+              try {
+                await supabaseAdmin.rpc("refund_image_credits", { _user_id: userId, _count: 1 });
+              } catch {
+                // best-effort — preserve the original generation error
+              }
+            };
+            refundImageOnUnhandledFailure = refundImageCredit;
+
             const lovable = lovableOnlyEndpoint();
             if (!lovable) {
+              await refundImageCredit();
+              await refundQuota();
               return new Response(JSON.stringify({ error: "Image generation requires LOVABLE_API_KEY on this deployment." }), {
                 status: 501, headers: { "Content-Type": "application/json" },
               });
@@ -487,6 +553,8 @@ export const Route = createFileRoute("/api/chat")({
                   : status === 402
                     ? "Image generation is unavailable on this plan."
                     : "Couldn't generate that image. Please try again.";
+              await refundImageCredit();
+              await refundQuota();
               return new Response(JSON.stringify({ error: message }), {
                 status,
                 headers: { "Content-Type": "application/json" },
@@ -496,6 +564,8 @@ export const Route = createFileRoute("/api/chat")({
             const imageJson = await imageRes.json();
             const b64: string | undefined = imageJson?.data?.[0]?.b64_json;
             if (!b64) {
+              await refundImageCredit();
+              await refundQuota();
               return new Response(JSON.stringify({ error: "No image returned" }), {
                 status: 500,
                 headers: { "Content-Type": "application/json" },
@@ -568,6 +638,10 @@ export const Route = createFileRoute("/api/chat")({
               },
             });
 
+            // The provider returned an image, so the credit is now genuinely
+            // spent and must not be rolled back by any later persistence work.
+            imageCreditCharged = false;
+            refundImageOnUnhandledFailure = null;
             return new Response(imageStream, {
               headers: {
                 "Content-Type": "text/plain; charset=utf-8",
@@ -1262,6 +1336,7 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
           const invalid = err instanceof z.ZodError || err instanceof SyntaxError;
           if (!invalid) console.error("[chat] request failed", err);
           await refundOnUnhandledFailure?.();
+          await refundImageOnUnhandledFailure?.();
           return new Response(
             JSON.stringify({
               error: invalid

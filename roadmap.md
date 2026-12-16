@@ -9,3 +9,7 @@
 - [x] Bind trial sessions to private cookies and use stored history.
 - [x] Sanitize sign-in destinations and admin search.
 - [x] Test boundaries and update selected security findings. Nine fixed; two intentional public-trial warnings remain active.
+# Selected quota and paid-image fixes
+- [x] Prevent signed-in users from writing daily message counters; verify server increments still work.
+- [x] Require an active Pro/Max plan and available image credits for inline chat image generation.
+- [x] Test both boundaries and mark only the two selected findings fixed.
