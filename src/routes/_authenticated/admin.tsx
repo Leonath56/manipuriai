@@ -11,6 +11,7 @@ import { isAdmin, getAdminOverview, listAdminUsers, listAdminCorrections, getAdm
 import { ArrowLeft, Users, MessageSquare, Sparkles, ShieldAlert, Wand2, UserPlus, Server, Plus, Trash2, Check, X, Info } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { AdminPageSkeleton } from "@/components/skeletons";
+import { splitMessageParts } from "@/lib/message-parts";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [{ title: "Admin — Manipuri AI" }, { name: "description", content: "Internal Manipuri AI admin panel for reviewing users, plans, daily usage and guest trial conversations." }, { name: "robots", content: "noindex, nofollow" }] }),
@@ -483,7 +484,7 @@ function AdminPage() {
                   <div className="mb-1 text-[10px] opacity-70">
                     {m.role === "user" ? guestMsgsQ.data?.session?.name ?? "Guest" : "AI"} · {new Date(m.created_at).toLocaleString()}
                   </div>
-                  {m.content}
+                  <AdminMessageContent content={m.content} />
                 </div>
               </div>
             ))}
@@ -533,7 +534,7 @@ function AdminPage() {
                     <div className="mb-1 text-[10px] opacity-70">
                       {m.role === "user" ? "User" : "AI"} · {new Date(m.created_at).toLocaleString()}
                     </div>
-                    {m.content}
+                    <AdminMessageContent content={m.content} />
                   </div>
                 </div>
               ))}
@@ -615,5 +616,23 @@ function StatCard({ icon, label, value, className }: { icon: React.ReactNode; la
       <div className="flex items-center gap-2 text-xs text-muted-foreground">{icon} {label}</div>
       <div className="mt-2 text-2xl font-bold">{value}</div>
     </Card>
+  );
+}
+
+function AdminMessageContent({ content }: { content: string }) {
+  const parts = useMemo(() => splitMessageParts(content), [content]);
+  let imageNo = 0;
+  return (
+    <div className="flex flex-col gap-2">
+      {parts.map((p, i) => {
+        if (p.type === "text") return <div key={i}>{p.text}</div>;
+        imageNo += 1;
+        return (
+          <a key={i} href={p.url} target="_blank" rel="noreferrer" className="block w-fit overflow-hidden rounded-md border border-border/40 bg-background" aria-label={`Open image ${imageNo} in a new tab`}>
+            <img src={p.url} alt={`Image ${imageNo} in this message`} loading="lazy" decoding="async" className="max-h-72 max-w-full object-contain" />
+          </a>
+        );
+      })}
+    </div>
   );
 }

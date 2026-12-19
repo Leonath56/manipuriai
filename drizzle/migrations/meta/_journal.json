@@ -64,6 +64,13 @@
       "when": 1797394043629,
       "tag": "0008_lock_daily_usage_writes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797658035668,
+      "tag": "0009_maintain_user_message_totals",
+      "breakpoints": true
     }
   ]
 }

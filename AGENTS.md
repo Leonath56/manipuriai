@@ -17,3 +17,4 @@
 - Shared integration discovery and execution use the caller's authenticated client and an admin role check; reread active access and credentials before each execution so disabled integrations cannot survive in a cache.
 - Trial identity uses a server-issued private cookie whose hash identifies stored history; ignore caller-written history and trial identifiers so visitors cannot forge assistant turns or spend another visitor's allowance.
 - Validate local sign-in destinations after escape normalization and quote admin search as literal filter values so input cannot become navigation or query syntax.
+- Admin message totals come from the trigger-maintained public.user_message_totals counter (service-role only), never from counting public.messages rows, whose bodies hold inline images and make full counts read the whole history.

@@ -477,6 +477,25 @@ export type Database = {
         }
         Relationships: []
       }
+      user_message_totals: {
+        Row: {
+          message_count: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          message_count?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          message_count?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           created_at: string
@@ -514,6 +533,10 @@ export type Database = {
         Returns: number
       }
       expire_due_subscriptions: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      get_admin_message_total: {
         Args: Record<PropertyKey, never>
         Returns: number
       }

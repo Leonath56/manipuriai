@@ -65,8 +65,11 @@ export const getAdminOverview = createServerFn({ method: "GET" })
     const [profiles, chats, messages, msgs7, usageToday, corrections] = await Promise.all([
       supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }),
       supabaseAdmin.from("chats").select("*", { count: "exact", head: true }),
-      supabaseAdmin.from("messages").select("*", { count: "exact", head: true }),
-      supabaseAdmin.from("messages").select("*", { count: "exact", head: true }).gte("created_at", since7),
+      // Running total kept by the database; never recount the whole history.
+      supabaseAdmin.rpc("get_admin_message_total"),
+      // Count ids only: counting whole rows makes the database read every
+      // stored message body, images included.
+      supabaseAdmin.from("messages").select("id", { count: "exact", head: true }).gte("created_at", since7),
       supabaseAdmin.from("daily_usage").select("message_count").eq("usage_date", today),
       supabaseAdmin.from("manipuri_corrections").select("*", { count: "exact", head: true }),
     ]);
@@ -90,7 +93,7 @@ export const getAdminOverview = createServerFn({ method: "GET" })
     return {
       totalUsers: profiles.count ?? 0,
       totalChats: chats.count ?? 0,
-      totalMessages: messages.count ?? 0,
+      totalMessages: Number(messages.data ?? 0),
       messagesLast7d: msgs7.count ?? 0,
       messagesToday,
       totalCorrections: corrections.count ?? 0,
