@@ -56,6 +56,7 @@ import { hasMod } from "@/lib/shortcuts";
 import { ShortcutsDialog } from "@/components/ShortcutsDialog";
 import { toast } from "sonner";
 import { SidebarSkeleton } from "@/components/skeletons";
+import { recordLastLogin } from "@/lib/last-login";
 
 type ChatRow = { id: string; title: string; updated_at: string; pinned: boolean; kind?: string };
 
@@ -622,32 +623,18 @@ export function AuthedShell({ children }: { children: React.ReactNode }) {
   const [focusSearchToken, setFocusSearchToken] = useState(0);
   const shellNavigate = useNavigate();
 
-  // Track last-login. This used to fire an unconditional UPDATE on every mount,
-  // so a full page load spent a write round-trip before the sidebar and the
-  // chat's own queries got the connection. Now it is throttled to once every six
-  // hours and deferred until the browser is idle — the column is only ever read
-  // as a coarse "when was this user last around", so the precision is unchanged.
+  // Defer the per-user, success-only activity write until the browser is idle.
   useEffect(() => {
-    const KEY = "mni:last-login-write";
-    const SIX_HOURS = 6 * 60 * 60 * 1000;
-    let last = 0;
-    try {
-      last = Number(localStorage.getItem(KEY)) || 0;
-    } catch {
-      /* private mode */
-    }
-    if (Date.now() - last < SIX_HOURS) return;
-
     const write = () => {
+      let storage: Pick<Storage, "getItem" | "setItem">;
       try {
-        localStorage.setItem(KEY, String(Date.now()));
+        storage = localStorage;
       } catch {
-        /* private mode */
+        storage = { getItem: () => null, setItem: () => {} };
       }
-      void supabase
-        .from("profiles")
-        .update({ last_login_at: new Date().toISOString() })
-        .then(() => {});
+      void recordLastLogin(supabase, storage).catch(() => {
+        // Network failures leave the throttle unset so the next mount retries.
+      });
     };
 
     const idle = (
