@@ -18,3 +18,7 @@
 - [x] Measure real visitor p75 and identify the homepage's largest painted element.
 - [x] Enable homepage-only prerendering to remove per-visit server rendering; preserve sign-in behavior.
 - [x] Verify production build generates only the homepage; static HTML renders without JavaScript and preview rendering is unchanged.
+# Selected payment and trial fixes
+- [x] Activate paid plans only after the payment is captured (authorized holds are captured first).
+- [x] Reserve trial messages atomically per network address; address-less requests share one allowance.
+- [x] Test both rules and mark only the two selected findings fixed.

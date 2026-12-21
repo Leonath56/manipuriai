@@ -54,10 +54,8 @@ const BodySchema = z.object({
  * The count used to be read here and incremented only after the reply finished
  * streaming, so requests fired in parallel all saw the same count and all
  * passed — a `for` loop lifted the 3-message limit on an unauthenticated,
- * pay-per-token endpoint. Reserving up front closes that window, and the UPDATE
- * carries the old count in its WHERE clause, which makes it a compare-and-swap
- * Postgres resolves atomically: the loser sees zero rows affected and retries
- * against the new value.
+ * pay-per-token endpoint. Reserving up front, inside one database function,
+ * closes that window.
  */
 async function reserveGuestMessage(opts: {
   guestId: string;
@@ -67,61 +65,21 @@ async function reserveGuestMessage(opts: {
 }): Promise<{ ok: true; sessionId: string } | { ok: false }> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const { data: existing } = await supabaseAdmin
-      .from("guest_sessions")
-      .select("id, message_count")
-      .eq("guest_id", opts.guestId)
-      .maybeSingle();
-
-    // Also cap by IP so rotating the client-generated guestId can't reset the
-    // allowance.
-    let usedByIp = 0;
-    if (opts.ipHint) {
-      const { data: ipRows } = await supabaseAdmin
-        .from("guest_sessions")
-        .select("message_count")
-        .eq("ip_hint", opts.ipHint);
-      usedByIp = (ipRows ?? []).reduce((s, r) => s + (r.message_count ?? 0), 0);
-    }
-
-    const used = Math.max(existing?.message_count ?? 0, usedByIp);
-    if (used >= GUEST_FREE_LIMIT) return { ok: false };
-
-    if (existing) {
-      const prev = existing.message_count ?? 0;
-      const { data: won } = await supabaseAdmin
-        .from("guest_sessions")
-        .update({
-          name: opts.name,
-          message_count: prev + 1,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", existing.id)
-        .eq("message_count", prev)
-        .select("id");
-      if (won && won.length > 0) return { ok: true, sessionId: existing.id };
-      continue; // lost the race — re-read and decide again
-    }
-
-    const { data: created } = await supabaseAdmin
-      .from("guest_sessions")
-      .insert({
-        guest_id: opts.guestId,
-        name: opts.name,
-        message_count: 1,
-        user_agent: opts.userAgent,
-        ip_hint: opts.ipHint,
-      })
-      .select("id")
-      .single();
-    if (created) return { ok: true, sessionId: created.id };
-    // `guest_id` is UNIQUE, so a failed insert means a concurrent request created
-    // the row; the next pass finds it and takes the update path.
+  // One atomic database step: it serialises reservations per network address,
+  // so swapping the trial cookie or firing requests in parallel cannot open a
+  // fresh allowance. Requests with no address share a single "unknown" bucket.
+  const { data, error } = await supabaseAdmin.rpc("reserve_guest_message", {
+    p_guest_id: opts.guestId,
+    p_name: opts.name,
+    p_user_agent: opts.userAgent ?? "",
+    p_ip_hint: opts.ipHint ?? "",
+    p_limit: GUEST_FREE_LIMIT,
+  });
+  if (error) {
+    console.error("[guest-chat] trial reservation failed", error.message);
+    return { ok: false }; // fail closed
   }
-
-  // Every attempt lost the race. Refusing is the safe end of that branch.
-  return { ok: false };
+  return data ? { ok: true, sessionId: data } : { ok: false };
 }
 
 /**

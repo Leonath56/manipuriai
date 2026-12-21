@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { PLAN_LIMITS, computeSubscriptionEnd, type Plan } from "./plans";
+import { paymentSettlementAction } from "./payment-settlement";
 
 const CreateOrderInput = z.object({
   plan: z.enum(["pro", "max"]),
@@ -124,18 +125,15 @@ export const verifyRazorpayPayment = createServerFn({ method: "POST" })
       { headers: { Authorization: `Basic ${auth}` } },
     );
     if (!payResp.ok) throw new Error("Could not verify payment with the payment provider.");
-    const payment = (await payResp.json()) as {
+    type ProviderPayment = {
       order_id?: string;
       amount?: number;
       currency?: string;
       status?: string;
     };
+    let payment = (await payResp.json()) as ProviderPayment;
 
-    if (
-      payment.order_id !== data.razorpay_order_id ||
-      (payment.status !== "captured" && payment.status !== "authorized") ||
-      payment.currency !== "INR"
-    ) {
+    if (payment.order_id !== data.razorpay_order_id || payment.currency !== "INR") {
       throw new Error("Payment could not be verified.");
     }
 
@@ -146,6 +144,34 @@ export const verifyRazorpayPayment = createServerFn({ method: "POST" })
     );
     if (!plan) throw new Error("Paid amount does not match any plan.");
 
+    // An "authorized" payment is only a hold: collect it now, and grant the
+    // plan solely once the provider confirms the money was captured.
+    if (paymentSettlementAction(payment.status) === "capture") {
+      const paymentUrl = `https://api.razorpay.com/v1/payments/${encodeURIComponent(data.razorpay_payment_id)}`;
+      const captureResp = await fetch(`${paymentUrl}/capture`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Basic ${auth}` },
+        body: JSON.stringify({ amount: paidAmount, currency: "INR" }),
+      });
+      if (captureResp.ok) {
+        payment = (await captureResp.json()) as ProviderPayment;
+      } else {
+        // The provider may have captured it automatically in the meantime.
+        const recheck = await fetch(paymentUrl, { headers: { Authorization: `Basic ${auth}` } });
+        if (recheck.ok) payment = (await recheck.json()) as ProviderPayment;
+      }
+    }
+
+    if (
+      paymentSettlementAction(payment.status) !== "grant" ||
+      payment.order_id !== data.razorpay_order_id ||
+      payment.currency !== "INR" ||
+      payment.amount !== paidAmount
+    ) {
+      throw new Error(
+        "Your payment hasn't been collected yet, so the plan was not activated. If money was deducted, it will be returned by your bank.",
+      );
+    }
 
     await supabaseAdmin
       .from("payments")

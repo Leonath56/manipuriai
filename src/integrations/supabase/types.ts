@@ -576,6 +576,16 @@ export type Database = {
         Args: { _count: number; _user_id: string }
         Returns: number
       }
+      reserve_guest_message: {
+        Args: {
+          p_guest_id: string
+          p_ip_hint: string
+          p_limit: number
+          p_name: string
+          p_user_agent: string
+        }
+        Returns: string
+      }
     }
     Enums: {
       app_role: "admin" | "user"
