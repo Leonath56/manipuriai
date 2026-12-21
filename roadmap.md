@@ -13,3 +13,8 @@
 - [x] Prevent signed-in users from writing daily message counters; verify server increments still work.
 - [x] Require an active Pro/Max plan and available image credits for inline chat image generation.
 - [x] Test both boundaries and mark only the two selected findings fixed.
+
+# Homepage LCP
+- [x] Measure real visitor p75 and identify the homepage's largest painted element.
+- [x] Enable homepage-only prerendering to remove per-visit server rendering; preserve sign-in behavior.
+- [x] Verify production build generates only the homepage; static HTML renders without JavaScript and preview rendering is unchanged.

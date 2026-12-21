@@ -44,6 +44,11 @@ export default defineConfig({
     server: {
       entry: "server",
     },
+    // The homepage is public, identical for everyone, and checks the session
+    // only after hydration. Serve its built HTML rather than SSR on each visit.
+    // Explicitly exclude all other routes, especially private chat/admin pages.
+    pages: [{ path: "/" }],
+    prerender: { enabled: true, autoStaticPathsDiscovery: false },
   },
   vite: {
     plugins: [mcpPlugin()],
