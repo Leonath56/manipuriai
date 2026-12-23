@@ -78,6 +78,13 @@
       "when": 1797846300217,
       "tag": "0010_reserve_guest_trial_atomically",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798043086420,
+      "tag": "0011_service_only_plan_changes_and_trial_daily_cap",
+      "breakpoints": true
     }
   ]
 }

@@ -23,3 +23,14 @@ export function adminSearchFilter(search: string): string {
 export function conversationTurns<T extends { role: string }>(rows: T[]): (T & { role: "user" | "assistant" })[] {
   return rows.filter((row): row is T & { role: "user" | "assistant" } => row.role === "user" || row.role === "assistant");
 }
+
+/** Paid voice is for an active Pro or Max plan; pass the effective (expiry-aware) plan. */
+export function hasPaidVoice(effectivePlan: unknown): boolean {
+  return effectivePlan === "pro" || effectivePlan === "max";
+}
+
+/** Visitor-chosen display name as a user-role turn, so it never joins the system instructions. */
+export function displayNameTurn(name: string): { role: "user"; content: string } {
+  const clean = name.replace(/[<>]/g, "").trim().slice(0, 60);
+  return { role: "user", content: `<display_name>${clean}</display_name>` };
+}

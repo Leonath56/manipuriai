@@ -8,6 +8,11 @@ import type { Database } from "@/integrations/supabase/types";
  * This handles communication with MCP servers over HTTP/SSE.
  */
 
+/** Host only: a URL's user:password, path and query can all carry credentials. */
+export function urlLogLabel(url: string): string {
+  try { return new URL(url).host || "invalid-url"; } catch { return "invalid-url"; }
+}
+
 export const ToolSchema = z.object({
   name: z.string(),
   description: z.string(),
@@ -84,7 +89,7 @@ export async function listMcpTools(serverUrl: string, apiKey?: string): Promise<
   try {
     assertSafeMcpUrl(serverUrl);
   } catch {
-    console.error(`Refusing MCP server URL: ${serverUrl}`);
+    console.error(`Refusing MCP server URL: ${urlLogLabel(serverUrl)}`);
     return [];
   }
 
@@ -102,14 +107,14 @@ export async function listMcpTools(serverUrl: string, apiKey?: string): Promise<
     });
 
     if (!response.ok) {
-      console.error(`Failed to list tools from MCP server at ${serverUrl}: ${response.status}`);
+      console.error(`Failed to list tools from MCP server at ${urlLogLabel(serverUrl)}: ${response.status}`);
       return [];
     }
 
     const data = await response.json();
     return z.array(ToolSchema).parse(data.tools || []);
   } catch (err) {
-    console.error(`Error connecting to MCP server ${serverUrl}:`, err);
+    console.error(`Error connecting to MCP server ${urlLogLabel(serverUrl)}:`, err instanceof Error ? err.name : "error");
     return [];
   }
 }
@@ -145,7 +150,7 @@ export async function callMcpTool(
 
     return await response.json();
   } catch (err) {
-    console.error(`Error calling MCP tool ${toolName} at ${serverUrl}:`, err);
+    console.error(`Error calling MCP tool ${toolName} at ${urlLogLabel(serverUrl)}:`, err instanceof Error ? err.name : "error");
     throw err;
   }
 }

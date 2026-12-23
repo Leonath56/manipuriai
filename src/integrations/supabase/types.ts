@@ -195,6 +195,22 @@ export type Database = {
         }
         Relationships: []
       }
+      guest_trial_daily: {
+        Row: {
+          usage_date: string
+          used: number
+        }
+        ComputedFields: never
+        Insert: {
+          usage_date: string
+          used?: number
+        }
+        Update: {
+          usage_date?: string
+          used?: number
+        }
+        Relationships: []
+      }
       image_usage: {
         Row: {
           period_start: string

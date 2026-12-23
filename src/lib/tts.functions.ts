@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { hasPaidVoice } from "./security-policy";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 export const synthesizeSpeech = createServerFn({ method: "POST" })
@@ -12,13 +13,12 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     // Paid-only: TTS is Pro/Max. Free plan falls back to browser speechSynthesis.
-    const { data: profile } = await context.supabase
-      .from("profiles")
-      .select("plan")
-      .eq("id", context.userId)
-      .maybeSingle();
-    const plan = (profile?.plan as string | undefined) ?? "free";
-    if (plan !== "pro" && plan !== "max") {
+    // The effective plan downgrades an expired subscription, so paid voice
+    // stops when the subscription does. Any lookup failure counts as Free.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows } = await supabaseAdmin.rpc("get_effective_plan", { _user_id: context.userId });
+    const row = Array.isArray(rows) ? rows[0] : rows;
+    if (!hasPaidVoice(row?.plan)) {
       return { audio: null, mime: null, fallback: true as const, reason: "free_plan" };
     }
 

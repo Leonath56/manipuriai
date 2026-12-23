@@ -22,3 +22,8 @@
 - [x] Activate paid plans only after the payment is captured (authorized holds are captured first).
 - [x] Reserve trial messages atomically per network address; address-less requests share one allowance.
 - [x] Test both rules and mark only the two selected findings fixed.
+# Selected security fixes (Dec 23)
+- [x] Plan fields are server-only (no admin exception); paid voice uses the expiry-aware plan.
+- [x] Daily message reserved before the reply in the non-streaming chat path.
+- [x] Integration addresses logged as host only; trial name sent as a user turn.
+- [x] Free trial kept public by design, capped at 500 replies per day overall.

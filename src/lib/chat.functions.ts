@@ -103,16 +103,19 @@ export const sendMessage = createServerFn({ method: "POST" })
 
     // Check daily usage (resets at midnight IST)
     const today = todayIst();
-    const { data: usage } = await supabase
-      .from("daily_usage")
-      .select("message_count")
-      .eq("user_id", userId)
-      .eq("usage_date", today)
-      .maybeSingle();
-    const count = usage?.message_count ?? 0;
-    if (count >= limit.dailyMessages) {
+    // Reserve the message first, in one atomic step, so requests sent at the
+    // same moment cannot all pass a check made before any of them is counted.
+    const { data: reserved, error: reserveError } = await supabaseAdmin.rpc("increment_daily_usage", { _user_id: userId, _usage_date: today });
+    if (reserveError || typeof reserved !== "number") throw new Error("Could not check your daily limit. Please try again.");
+    const refund = async () => {
+      try { await supabaseAdmin.rpc("refund_daily_usage", { _user_id: userId, _usage_date: today }); } catch { /* best effort */ }
+    };
+    if (reserved > limit.dailyMessages) {
+      await refund();
       throw new Error(`You've reached your daily limit (${limit.dailyMessages} messages on the ${limit.label} plan). Upgrade to continue.`);
     }
+    const count = reserved - 1;
+    try {
 
     // Ensure chat exists
     let chatId = data.chatId;
@@ -202,14 +205,12 @@ export const sendMessage = createServerFn({ method: "POST" })
     // Bump chat updated_at
     await supabase.from("chats").update({ updated_at: new Date().toISOString() }).eq("id", chatId);
 
-    // Increment usage through the atomic RPC as service_role. `authenticated` has
-    // no write grant on daily_usage (a user must not be able to reset the counter
-    // that meters them), and a read-then-upsert of `count + 1` also lost writes
-    // whenever two requests overlapped.
-    // supabaseAdmin was imported above for the effective-plan check.
-    await supabaseAdmin.rpc("increment_daily_usage", { _user_id: userId, _usage_date: today });
-
     return { chatId, reply, remaining: Math.max(0, limit.dailyMessages - count - 1) };
+    } catch (err) {
+      // No reply was delivered, so the reserved message goes back.
+      await refund();
+      throw err;
+    }
   });
 
 const RenameInput = z.object({ chatId: z.string().uuid(), title: z.string().trim().min(1).max(120) });
