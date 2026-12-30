@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import { chatCompletionsEndpoint, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
-import { getBhashiniConfig, isNativeVoiceWav, MAX_NATIVE_WAV_BYTES, transcribeNative } from "@/lib/bhashini.server";
+import { isNativeVoiceWav, MAX_NATIVE_WAV_BYTES } from "@/lib/bhashini.server";
+import { getDirectSpeechConfig, transcribeDirect } from "@/lib/ai4bharat-direct.server";
 import { hasPaidVoice } from "@/lib/security-policy";
 
 /*
@@ -74,7 +75,7 @@ export const Route = createFileRoute("/api/transcribe")({
             : "webm";
 
           // Native voice only: keep ordinary chat dictation and other scripts unchanged.
-          const nativeConfig = getBhashiniConfig();
+          const nativeConfig = getDirectSpeechConfig();
           if (nativeConfig && form.get("source") === "voice" && language === "mni-mtei") {
             const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
             const { data: rows, error } = await supabaseAdmin.rpc("get_effective_plan", { _user_id: userData.user.id });
@@ -86,7 +87,7 @@ export const Route = createFileRoute("/api/transcribe")({
               const bytes = new Uint8Array(await file.arrayBuffer());
               if (isNativeVoiceWav(bytes)) {
                 try {
-                  const text = await transcribeNative(nativeConfig, bytes, fetch, request.signal);
+                  const text = await transcribeDirect(nativeConfig, bytes, fetch, request.signal);
                   return Response.json({ text });
                 } catch {
                   // No recording, transcript, response body or secret is logged.
