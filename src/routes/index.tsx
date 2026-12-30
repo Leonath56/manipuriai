@@ -29,27 +29,29 @@ export const Route = createFileRoute("/")({
   component: Landing,
 });
 
-// Utility removed to simplify flow and avoid client-side-only flash logic
-
-
 function Landing() {
   const navigate = useNavigate();
-
-  // The landing copy renders straight away, for people and for search engines.
-  // This used to hold back the whole page behind a spinner while the session
-  // was checked, so crawlers only ever indexed a loading screen.
   useEffect(() => {
-    (async () => {
-      const { data } = await supabase.auth.getSession();
-      if (data.session) navigate({ to: "/chat", replace: true });
-    })().catch(() => undefined);
+    let active = true;
+    if (document.documentElement.hasAttribute("data-restoring")) {
+      void import("@/components/AuthedShell").catch(() => undefined);
+      void import("@/components/chat-shared").catch(() => undefined);
+    }
+    void (async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (active && data.session?.user) await navigate({ to: "/chat", replace: true });
+      } catch {
+        // Keep the public page accessible when session recovery fails.
+      } finally {
+        if (active) document.documentElement.removeAttribute("data-restoring");
+      }
+    })();
+    return () => { active = false; };
   }, [navigate]);
 
-
-
-
   return (
-    <div className="relative min-h-screen overflow-hidden aurora-bg">
+    <div data-public-entry="" className="relative min-h-screen overflow-hidden aurora-bg">
       <div className="pointer-events-none absolute inset-0 grid-veil opacity-50" />
 
       {/* Header */}

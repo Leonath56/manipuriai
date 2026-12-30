@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -218,8 +219,29 @@ function RootShell({ children }: { children: ReactNode }) {
     // is set statically here rather than guessed at runtime — no theme flash.
     // `color-scheme` makes native controls, form widgets and the overscroll
     // gutter match instead of rendering light.
-    <html lang="en" className="dark" style={{ colorScheme: "dark" }}>
-      <head><HeadContent /></head>
+    <html suppressHydrationWarning lang="en" className="dark" style={{ colorScheme: "dark" }}>
+      <head>
+        <HeadContent />
+        {/* Storage is a display hint only. Supabase still verifies the session.
+            Run before the body paints, including on the prerendered homepage. */}
+        <style>{`
+          html[data-restoring] [data-public-entry] { display: none }
+          html[data-restoring] body:has([data-public-entry])::before {
+            content: "ꯃ"; display: grid; place-items: center; min-height: 100vh;
+            min-height: 100dvh; color: var(--gold-soft); font-size: 2rem;
+          }
+        `}</style>
+        <script dangerouslySetInnerHTML={{ __html: `
+          try {
+            if ((location.pathname === '/' || location.pathname === '/auth') &&
+                (localStorage.getItem('sb-manipuriai-auth-token') ||
+                 /[?#&](code|access_token)=/.test(location.search + location.hash))) {
+              document.documentElement.setAttribute('data-restoring', '');
+              setTimeout(function () { document.documentElement.removeAttribute('data-restoring'); }, 8000);
+            }
+          } catch {}
+        ` }} />
+      </head>
       <body>{children}<Scripts /></body>
     </html>
   );
@@ -228,7 +250,12 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
-  const pathname = router.state.location.pathname;
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  useEffect(() => {
+    if (pathname !== "/" && pathname !== "/auth") {
+      document.documentElement.removeAttribute("data-restoring");
+    }
+  }, [pathname]);
   const hideReport = pathname.startsWith("/chat") || pathname.startsWith("/try");
 
   useEffect(() => {

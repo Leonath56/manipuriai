@@ -107,6 +107,11 @@ export async function streamChat({ chatId, message, language, mode, images, sour
       chunk = chunk.replace(/\u200B/g, "");
       if (chunk) {
         full += chunk;
+        if (source !== "voice") {
+          // The active stream store already batches rendering per animation frame.
+          onChunk(chunk);
+          continue;
+        }
         contentBuffer += chunk;
 
         // Emit on whole-word boundaries so a word never renders half-drawn, but

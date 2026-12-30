@@ -109,6 +109,11 @@ function mayNeedWebSearch(msg: string): boolean {
   return FRESH_INFO_REGEX.test(msg);
 }
 
+function isOfflineTask(message: string): boolean {
+  if (/\b(search|online|web|sources?|verify|look up|browse|ngasi|hayeng)\b|https?:\/\//i.test(message)) return false;
+  return /^(?:(?:please|can you|could you)\s+)?(?:rewrite|rephrase|translate|proofread|correct (?:my |the )?grammar|solve|calculate|simplify|factorize|debug|refactor|format|summari[sz]e (?:this|the following)|hello|hi|hey|khurumjari)\b/i.test(message);
+}
+
 type HelperLogCtx = { userId: string | null; mode: "instant" | "think"; source: "chat" | "guest" | "voice" };
 
 async function decideWebSearch(
@@ -678,6 +683,9 @@ export const Route = createFileRoute("/api/chat")({
                   const results = await firecrawlSearch(q, 5, 2200);
                   return results ? { query: q, results } : null;
                 }
+                // Skip the extra planning round trip for offline tasks.
+                if (textChat && (!process.env.FIRECRAWL_API_KEY ||
+                    (!keywordHit && isOfflineTask(body.message)))) return null;
                 // Think mode: keep the smart query rewrite for better recall.
                 const q = await decideWebSearch(
                   body.message,
@@ -1337,7 +1345,10 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
                   const hasSelfSignal = selfEn || selfMni;
                   if (!hasSelfSignal || (isQuestion && !/\b(my|i am|i'm|im|eigi|ei .* ni)\b/i.test(msg))) return;
 
-                  const update = await extractMemoryUpdate(body.message, persistedText, complete, logCtx);
+                  // Routine task requests rarely contain durable personal facts.
+                  if (/^(?:please\s+)?(?:give me|show me|tell me|help me|fix my|rewrite my|translate my|check my)\b/i.test(msg) &&
+                      !/\b(remember|my name|i am|i'm|i live|i work|i study|i prefer|eigi|eina)\b/i.test(msg)) return;
+                  const update = await extractMemoryUpdate(body.message, persistedText.slice(0, 600), complete, logCtx);
                   if (!update) return;
 
                   const merged: UserMemory = {

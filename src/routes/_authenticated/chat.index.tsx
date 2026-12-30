@@ -24,7 +24,7 @@ export const Route = createFileRoute("/_authenticated/chat/")({
   head: () => ({ meta: [{ title: "New chat — Manipuri AI" }, { name: "description", content: "Start a new Manipuri AI conversation in Meiteilon, Meitei Mayek script or English with streaming replies." }, { name: "robots", content: "noindex, nofollow" }] }),
   pendingComponent: () => <HomeRouteSkeleton />,
   pendingMs: 60,
-  pendingMinMs: 220,
+  pendingMinMs: 0,
   component: NewChat,
 });
 

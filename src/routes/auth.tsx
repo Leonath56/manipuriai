@@ -60,17 +60,21 @@ function AuthPage() {
   const [remember, setRemember] = useState(true);
 
   useEffect(() => {
-    (async () => {
+    let active = true;
+    void (async () => {
       let { data } = await supabase.auth.getSession();
       if (!data.session) {
         const r = await supabase.auth.refreshSession();
         data = r.data;
       }
-      if (data.session) {
+      if (active && data.session) {
         if (nextPath) window.location.replace(nextPath);
-        else navigate({ to: "/chat", replace: true });
+        else await navigate({ to: "/chat", replace: true });
       }
-    })().catch(() => {});
+    })().catch(() => {}).finally(() => {
+      if (active) document.documentElement.removeAttribute("data-restoring");
+    });
+    return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate, nextPath]);
 
@@ -136,7 +140,7 @@ function AuthPage() {
   };
 
   return (
-    <div className="min-h-screen gradient-mesh grid place-items-center px-4 py-10">
+    <div data-public-entry="" className="min-h-screen gradient-mesh grid place-items-center px-4 py-10">
       <div className="w-full max-w-md">
         <Link to="/" className="mb-6 flex items-center justify-center gap-2 font-display text-xl font-bold">
           <span className="grid h-8 w-8 place-items-center rounded-full bg-primary text-primary-foreground text-lg leading-none font-semibold shadow-soft" aria-hidden="true">ꯃ</span>
