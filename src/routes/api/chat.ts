@@ -14,6 +14,8 @@ import {
   extractStreamUsage,
   logGeminiUsage,
   shouldRefreshSummary,
+  rollingHistoryLimit,
+  SUMMARY_MIN_NEW_MESSAGES,
   type UsageMetadata,
 } from "@/lib/gemini-usage.server";
 
@@ -357,7 +359,9 @@ export const Route = createFileRoute("/api/chat")({
           // The quota was consumed up-front (it has to be atomic), so give it
           // back whenever this request does not actually produce a reply.
           // Without this, a stopped or failed generation still burns a message.
-          let quotaCharged = incRes.error == null;
+          const textChat = body.source === "chat";
+          let quotaCharged = incRes.error == null &&
+            (!textChat || (typeof incRes.data === "number" && Number.isInteger(incRes.data) && incRes.data > 0));
           const refundQuota = async () => {
             if (!quotaCharged) return;
             quotaCharged = false;
@@ -368,6 +372,11 @@ export const Route = createFileRoute("/api/chat")({
             }
           };
           refundOnUnhandledFailure = refundQuota;
+
+          if (textChat && (!quotaCharged || planRes.error || !effPlanRow?.plan || !limit)) {
+            await refundQuota();
+            return Response.json({ error: "Couldn't verify your message allowance. Please try again." }, { status: 503 });
+          }
 
           if (newCount > limit.dailyMessages) {
             // Over the limit: this attempt must not count against tomorrow's
@@ -432,6 +441,7 @@ export const Route = createFileRoute("/api/chat")({
               .select("id")
               .single();
             if (error) {
+              if (textChat) await refundQuota();
               console.error("[chat] create chat failed", error.message);
               return new Response("Couldn't start a new chat. Please try again.", { status: 400 });
             }
@@ -683,12 +693,16 @@ export const Route = createFileRoute("/api/chat")({
 
           const shouldLoadMcpTools = mayNeedMcpTools(body.message);
           const [historyRes, webInfo, memoryRes, mcpTools, chatRow, countRes] = await Promise.all([
-            supabase
+            // A newly created chat has no history. Existing text chats get
+            // the total in the same request as the latest messages.
+            textChat && !body.chatId
+              ? { data: [], count: 0, error: null }
+              : supabase
               .from("messages")
-              .select("id, role, content")
+              .select("id, role, content", textChat ? { count: "exact" } : {})
               .eq("chat_id", chatId)
               .order("created_at", { ascending: false })
-              .limit(HISTORY_MESSAGE_LIMIT + body.omitMessageIds.length),
+              .limit(HISTORY_MESSAGE_LIMIT + (textChat ? SUMMARY_MIN_NEW_MESSAGES : 0) + body.omitMessageIds.length),
             webPromise,
             supabase
               .from("user_memory")
@@ -700,7 +714,7 @@ export const Route = createFileRoute("/api/chat")({
             chatOwnedPromise,
             // Total turn count drives the rolling-summary gate: long chats send
             // a compact summary of the old turns instead of nothing at all.
-            supabase
+            textChat ? null : supabase
               .from("messages")
               .select("id", { count: "exact", head: true })
               .eq("chat_id", chatId),
@@ -712,11 +726,18 @@ export const Route = createFileRoute("/api/chat")({
           const chatOwned = true;
           const existingSummary = (chatRow.summary as string | null) ?? null;
           const summarizedCount = (chatRow.summarized_count as number | null) ?? 0;
-          const totalMessageCount = countRes.count ?? 0;
+          if (textChat && historyRes.error) {
+            await refundQuota();
+            return Response.json({ error: "Couldn't load this conversation. Please retry." }, { status: 503 });
+          }
+          const totalMessageCount = (textChat ? historyRes.count : countRes?.count) ?? 0;
+          const historyLimit = textChat
+            ? rollingHistoryLimit(totalMessageCount, summarizedCount, !!existingSummary, HISTORY_MESSAGE_LIMIT)
+            : HISTORY_MESSAGE_LIMIT;
           const omitIds = new Set(body.omitMessageIds);
           const history = conversationTurns(historyRes.data ?? [])
             .filter((m) => !omitIds.has(m.id))
-            .slice(0, HISTORY_MESSAGE_LIMIT)
+            .slice(0, historyLimit)
             .reverse();
           const memory = (memoryRes.data ?? null) as UserMemory | null;
 
@@ -877,14 +898,25 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
                   // timestamp, which left the UI sorting them non-deterministically.
                   const userAt = new Date();
                   const assistantAt = new Date(userAt.getTime() + 1);
-                  await supabaseAdmin.from("messages").insert([
+                  const saved = await supabaseAdmin.from("messages").insert([
                     { chat_id: finalChatId, user_id: userId, role: "user", content: storedUserText, created_at: userAt.toISOString() },
                     { chat_id: finalChatId, user_id: userId, role: "assistant", content: corrected, created_at: assistantAt.toISOString() },
                   ]);
-                  await supabase.from("chats").update({ updated_at: assistantAt.toISOString() }).eq("id", finalChatId);
+                  if (textChat && saved.error) throw saved.error;
+                  try {
+                    const updated = await supabase.from("chats").update({ updated_at: assistantAt.toISOString() }).eq("id", finalChatId);
+                    if (textChat && updated.error) console.warn("[chat] timestamp update failed");
+                  } catch {
+                    if (textChat) console.warn("[chat] timestamp update unavailable");
+                  }
                   return corrected;
                 } catch {
-                  // best-effort persistence; keep the visible streamed reply intact
+                  if (textChat) {
+                    console.error("[chat] could not confirm turn persistence");
+                    safeEnqueue(encoder.encode("\n\n*Couldn't confirm this reply was saved. Copy it before leaving.*"));
+                    await refundQuota();
+                    return "";
+                  }
                   return corrected;
                 }
               };
@@ -1227,13 +1259,16 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
               if (
                 !replyFailed &&
                 body.source !== "voice" &&
-                shouldRefreshSummary(totalMessageCount + 2, summarizedCount, !!existingSummary)
+                persistedText &&
+                !isReplacingExistingTurn &&
+                shouldRefreshSummary(totalMessageCount + 2, summarizedCount, !!existingSummary, HISTORY_MESSAGE_LIMIT)
               ) {
                 void (async () => {
                   try {
                     // Summarize the oldest turns that are no longer inside the
                     // live history window, merged with any existing summary.
-                    const olderCount = Math.max(0, totalMessageCount - HISTORY_MESSAGE_LIMIT);
+                    // Bound each batch so all rows fit in the summary prompt.
+                    const olderCount = Math.min(totalMessageCount + 2 - HISTORY_MESSAGE_LIMIT, summarizedCount + 12);
                     if (olderCount <= summarizedCount) return;
                     const { data: older } = await supabase
                       .from("messages")
@@ -1241,7 +1276,8 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
                       .eq("chat_id", finalChatId)
                       .order("created_at", { ascending: true })
                       .range(summarizedCount, olderCount - 1);
-                    const material = (older ?? [])
+                    if (!older || older.length !== olderCount - summarizedCount) return;
+                    const material = older
                       .map((m) => `${m.role}: ${(m.content as string).replace(/!\[[^\]]*\]\([^)]+\)/g, "[image]").slice(0, 600)}`)
                       .join("\n")
                       .slice(0, 8000);
@@ -1274,7 +1310,8 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
                     await supabaseAdmin
                       .from("chats")
                       .update({ summary: summary.slice(0, 2000), summarized_count: olderCount })
-                      .eq("id", finalChatId);
+                      .eq("id", finalChatId)
+                      .eq("summarized_count", summarizedCount);
                   } catch {
                     // best-effort; the next eligible turn retries
                   }

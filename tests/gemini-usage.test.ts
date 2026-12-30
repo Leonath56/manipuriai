@@ -5,6 +5,7 @@ import {
   extractStreamUsage,
   extractUsage,
   shouldRefreshSummary,
+  rollingHistoryLimit,
   SUMMARY_MIN_NEW_MESSAGES,
   SUMMARY_MIN_TOTAL_MESSAGES,
 } from "../src/lib/gemini-usage.server.ts";
@@ -64,4 +65,21 @@ test("shouldRefreshSummary does not regenerate a summary on every message", () =
 
 test("shouldRefreshSummary refreshes once enough new messages have arrived", () => {
   assert.equal(shouldRefreshSummary(40, 40 - SUMMARY_MIN_NEW_MESSAGES, true), true);
+});
+
+test("summary refresh excludes the live history window", () => {
+  assert.equal(shouldRefreshSummary(16, 0, false, 8), true);
+  for (const total of [18, 20, 22]) {
+    assert.equal(shouldRefreshSummary(total, 8, true, 8), false);
+  }
+  assert.equal(shouldRefreshSummary(24, 8, true, 8), true);
+});
+
+test("retain unsummarized turns between background summary refreshes", () => {
+  assert.equal(rollingHistoryLimit(16, 8, true, 8), 8);
+  assert.equal(rollingHistoryLimit(20, 8, true, 8), 12);
+  assert.equal(rollingHistoryLimit(24, 8, true, 8), 16);
+  assert.equal(rollingHistoryLimit(24, 16, true, 8), 8);
+  assert.equal(rollingHistoryLimit(14, 0, false, 8), 14);
+  assert.equal(rollingHistoryLimit(200, 0, false, 8), 16);
 });

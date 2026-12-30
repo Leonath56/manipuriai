@@ -118,8 +118,24 @@ export function shouldRefreshSummary(
   totalMessages: number,
   summarizedCount: number,
   hasSummary: boolean,
+  liveWindow = 0,
 ): boolean {
   if (totalMessages < SUMMARY_MIN_TOTAL_MESSAGES) return false;
   if (!hasSummary) return true;
-  return totalMessages - summarizedCount >= SUMMARY_MIN_NEW_MESSAGES;
+  return totalMessages - liveWindow - summarizedCount >= SUMMARY_MIN_NEW_MESSAGES;
+}
+
+/**
+ * Keep the latest live window plus up to one refresh interval of unsummarized
+ * turns while a background summary is pending. The cap bounds prompt size
+ * even if the summary provider is unavailable for a long conversation.
+ */
+export function rollingHistoryLimit(
+  totalMessages: number,
+  summarizedCount: number,
+  hasSummary: boolean,
+  liveWindow: number,
+): number {
+  const covered = hasSummary ? Math.max(0, summarizedCount) : 0;
+  return Math.min(liveWindow + SUMMARY_MIN_NEW_MESSAGES, Math.max(liveWindow, totalMessages - covered));
 }
