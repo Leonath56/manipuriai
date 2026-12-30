@@ -9,6 +9,7 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
     z.object({
       text: z.string().min(1).max(4000),
       gender: z.enum(["male", "female"]).optional(),
+      language: z.enum(["auto", "mni", "mni-mtei", "en"]).optional(),
     }).parse(data)
   )
   .handler(async ({ data, context }) => {
@@ -20,6 +21,19 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
     const row = Array.isArray(rows) ? rows[0] : rows;
     if (!hasPaidVoice(row?.plan)) {
       return { audio: null, mime: null, fallback: true as const, reason: "free_plan" };
+    }
+
+    if (data.language === "mni-mtei") {
+      const { getBhashiniConfig, containsMayek, synthesizeNative } = await import("./bhashini.server");
+      const config = getBhashiniConfig();
+      if (config && containsMayek(data.text)) {
+        try {
+          const result = await synthesizeNative(config, data.text, data.gender ?? "female");
+          return { ...result, fallback: false as const };
+        } catch {
+          console.warn("[voice] Native TTS unavailable; using existing synthesis");
+        }
+      }
     }
 
     const apiKey = process.env.LOVABLE_API_KEY;
