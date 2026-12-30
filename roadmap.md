@@ -27,3 +27,9 @@
 - [x] Daily message reserved before the reply in the non-streaming chat path.
 - [x] Integration addresses logged as host only; trial name sent as a user turn.
 - [x] Free trial kept public by design, capped at 500 replies per day overall.
+
+# Selected security fixes (Dec 30)
+- [x] Message, chat, correction and last-login dates set by the database.
+- [x] Saved memory readable only by its owner.
+- [x] Voice chat requires an active Pro or Max plan on the server.
+- [x] Trial refunds are atomic; admin errors hide database details.

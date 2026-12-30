@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { adminSearchFilter } from "./security-policy";
+import { adminErrorMessage, adminSearchFilter } from "./security-policy";
+
+/** Database details stay in the server log; the browser gets a plain message. */
+function adminError(error: { code?: string; message: string }): Error {
+  console.error("[admin] database request failed", error.code, error.message);
+  return new Error(adminErrorMessage(error.code));
+}
 
 // Intentionally NOT using requireSupabaseAuth: this is called from the shell on
 // every page (including right after sign-out), where no bearer token exists.
@@ -108,7 +114,7 @@ async function fetchAllRows<T>(build: (from: number, to: number) => PromiseLike<
   const size = 1000;
   for (let from = 0; ; from += size) {
     const { data, error } = await build(from, from + size - 1);
-    if (error) throw new Error(error.message);
+    if (error) throw adminError(error);
     out.push(...(data ?? []));
     if (!data || data.length < size) break;
   }
@@ -197,7 +203,7 @@ export const listAdminCorrections = createServerFn({ method: "GET" })
       .select("id, user_id, original_text, corrected_text, note, language, status, created_at")
       .order("created_at", { ascending: false })
       .limit(100);
-    if (error) throw new Error(error.message);
+    if (error) throw adminError(error);
     return { corrections: data ?? [] };
   });
 
@@ -301,7 +307,7 @@ export const getGeminiUsage = createServerFn({ method: "GET" })
       .gte("created_at", since30)
       .order("created_at", { ascending: false })
       .limit(5000);
-    if (error) throw new Error(error.message);
+    if (error) throw adminError(error);
 
     const rows = data ?? [];
     const today = new Date().toISOString().slice(0, 10);
@@ -366,7 +372,7 @@ export const listMcpServers = createServerFn({ method: "GET" })
       .from("mcp_servers")
       .select("*")
       .order("created_at", { ascending: false });
-    if (error) throw new Error(error.message);
+    if (error) throw adminError(error);
     return { servers: data ?? [] };
   });
 
@@ -387,7 +393,7 @@ export const addMcpServer = createServerFn({ method: "POST" })
       .insert({ ...data, user_id: context.userId })
       .select()
       .single();
-    if (error) throw new Error(error.message);
+    if (error) throw adminError(error);
     return server;
   });
 
@@ -402,7 +408,7 @@ export const toggleMcpServer = createServerFn({ method: "POST" })
       .from("mcp_servers")
       .update({ is_active: data.is_active })
       .eq("id", data.id);
-    if (error) throw new Error(error.message);
+    if (error) throw adminError(error);
     return { success: true };
   });
 
@@ -417,6 +423,6 @@ export const deleteMcpServer = createServerFn({ method: "POST" })
       .from("mcp_servers")
       .delete()
       .eq("id", data.id);
-    if (error) throw new Error(error.message);
+    if (error) throw adminError(error);
     return { success: true };
   });

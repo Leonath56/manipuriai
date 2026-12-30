@@ -7,7 +7,7 @@ import { imageGenerationPlanError } from "@/lib/image-access";
 import { validateImageInputs } from "@/lib/image-input";
 import { fetchChatCompletion, fetchLegacyChatCompletion, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
 import { getActiveMcpServers, listMcpTools, callAuthorizedMcpTool } from "@/lib/mcp-client.server";
-import { conversationTurns } from "@/lib/security-policy";
+import { hasPaidVoice, conversationTurns } from "@/lib/security-policy";
 import { resolveReplyLanguage, resolveTextReplyLanguage, textLanguageContract } from "@/lib/reply-language";
 import {
   extractUsage,
@@ -366,7 +366,7 @@ export const Route = createFileRoute("/api/chat")({
           // Without this, a stopped or failed generation still burns a message.
           const textChat = body.source === "chat";
           let quotaCharged = incRes.error == null &&
-            (!textChat || (typeof incRes.data === "number" && Number.isInteger(incRes.data) && incRes.data > 0));
+            typeof incRes.data === "number" && Number.isInteger(incRes.data) && incRes.data > 0;
           const refundQuota = async () => {
             if (!quotaCharged) return;
             quotaCharged = false;
@@ -378,7 +378,7 @@ export const Route = createFileRoute("/api/chat")({
           };
           refundOnUnhandledFailure = refundQuota;
 
-          if (textChat && (!quotaCharged || planRes.error || !effPlanRow?.plan || !limit)) {
+          if (!quotaCharged || planRes.error || !effPlanRow?.plan || !limit) {
             await refundQuota();
             return Response.json({ error: "Couldn't verify your message allowance. Please try again." }, { status: 503 });
           }
@@ -393,6 +393,16 @@ export const Route = createFileRoute("/api/chat")({
                 upgrade: true,
               }),
               { status: 429, headers: { "Content-Type": "application/json" } },
+            );
+          }
+
+          // Voice Mode is Pro/Max only. The screen's own check is a courtesy; this
+          // is the one that stops a direct request from using paid voice.
+          if (body.source === "voice" && !hasPaidVoice(effPlanRow.plan)) {
+            await refundQuota();
+            return Response.json(
+              { error: "Voice Mode is a Pro feature. Upgrade to Pro or Max to unlock it.", upgrade: true },
+              { status: 403 },
             );
           }
 

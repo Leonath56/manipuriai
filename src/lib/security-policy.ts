@@ -34,3 +34,10 @@ export function displayNameTurn(name: string): { role: "user"; content: string }
   const clean = name.replace(/[<>]/g, "").trim().slice(0, 60);
   return { role: "user", content: `<display_name>${clean}</display_name>` };
 }
+
+/** Fixed wording for a failed admin action, so database internals never reach the browser. */
+export function adminErrorMessage(code: string | undefined): string {
+  return code === "23505"
+    ? "That has already been added."
+    : "Something went wrong. Please try again.";
+}

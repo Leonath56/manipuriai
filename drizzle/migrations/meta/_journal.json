@@ -85,6 +85,13 @@
       "when": 1798043086420,
       "tag": "0011_service_only_plan_changes_and_trial_daily_cap",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798611276992,
+      "tag": "0012_server_owned_timestamps_private_memory_atomic_trial_refund",
+      "breakpoints": true
     }
   ]
 }

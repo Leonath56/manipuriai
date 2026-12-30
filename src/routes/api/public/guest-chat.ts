@@ -87,18 +87,9 @@ async function reserveGuestMessage(opts: {
 async function releaseGuestMessage(sessionId: string) {
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data } = await supabaseAdmin
-      .from("guest_sessions")
-      .select("message_count")
-      .eq("id", sessionId)
-      .maybeSingle();
-    const prev = data?.message_count ?? 0;
-    if (prev <= 0) return;
-    await supabaseAdmin
-      .from("guest_sessions")
-      .update({ message_count: prev - 1 })
-      .eq("id", sessionId)
-      .eq("message_count", prev);
+    // One database statement, so refunds arriving together are all applied.
+    const { error } = await supabaseAdmin.rpc("release_guest_message", { p_session_id: sessionId });
+    if (error) console.error("[guest-chat] trial refund failed", error.message);
   } catch {
     // Best effort. Over-counting by one is preferable to failing the response.
   }

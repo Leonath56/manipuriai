@@ -592,6 +592,10 @@ export type Database = {
         Args: { _count: number; _user_id: string }
         Returns: number
       }
+      release_guest_message: {
+        Args: { p_session_id: string }
+        Returns: undefined
+      }
       reserve_guest_message: {
         Args: {
           p_guest_id: string
