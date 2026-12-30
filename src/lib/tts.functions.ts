@@ -24,11 +24,12 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
     }
 
     if (data.language === "mni-mtei") {
-      const { getBhashiniConfig, containsMayek, synthesizeNative } = await import("./bhashini.server");
-      const config = getBhashiniConfig();
+      const { containsMayek } = await import("./bhashini.server");
+      const { getDirectSpeechConfig, synthesizeDirect } = await import("./ai4bharat-direct.server");
+      const config = getDirectSpeechConfig();
       if (config && containsMayek(data.text)) {
         try {
-          const result = await synthesizeNative(config, data.text, data.gender ?? "female");
+          const result = await synthesizeDirect(config, data.text, data.gender ?? "female");
           return { ...result, fallback: false as const };
         } catch {
           console.warn("[voice] Native TTS unavailable; using existing synthesis");
