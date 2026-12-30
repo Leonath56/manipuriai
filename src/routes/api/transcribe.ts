@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import { chatCompletionsEndpoint, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
+import { getBhashiniConfig, isNativeVoiceWav, MAX_NATIVE_WAV_BYTES, transcribeNative } from "@/lib/bhashini.server";
+import { hasPaidVoice } from "@/lib/security-policy";
 
 /*
  * Upper bound on an uploaded clip. There was only a *minimum* (512 bytes), so
@@ -70,6 +72,30 @@ export const Route = createFileRoute("/api/transcribe")({
             : mime === "audio/wav" || mime === "audio/wave" ? "wav"
             : mime === "audio/ogg" ? "ogg"
             : "webm";
+
+          // Native voice only: keep ordinary chat dictation and other scripts unchanged.
+          const nativeConfig = getBhashiniConfig();
+          if (nativeConfig && form.get("source") === "voice" && language === "mni-mtei") {
+            const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+            const { data: rows, error } = await supabaseAdmin.rpc("get_effective_plan", { _user_id: userData.user.id });
+            const row = Array.isArray(rows) ? rows[0] : rows;
+            if (error || !hasPaidVoice(row?.plan)) {
+              return Response.json({ error: "Voice mode requires an active Pro or Max plan." }, { status: 403 });
+            }
+            if (mime === "audio/wav" && file.size <= MAX_NATIVE_WAV_BYTES) {
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              if (isNativeVoiceWav(bytes)) {
+                try {
+                  const text = await transcribeNative(nativeConfig, bytes, fetch, request.signal);
+                  return Response.json({ text });
+                } catch {
+                  // No recording, transcript, response body or secret is logged.
+                  if (request.signal.aborted) return new Response(null, { status: 499 });
+                  console.warn("[voice] Native ASR unavailable; using existing transcription");
+                }
+              }
+            }
+          }
 
           // Whisper-family models perform poorly on Meiteilon. Route Manipuri
           // AND auto-detect through Gemini chat completions with audio input —
