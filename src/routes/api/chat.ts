@@ -8,7 +8,7 @@ import { validateImageInputs } from "@/lib/image-input";
 import { fetchChatCompletion, fetchLegacyChatCompletion, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
 import { getActiveMcpServers, listMcpTools, callAuthorizedMcpTool } from "@/lib/mcp-client.server";
 import { conversationTurns } from "@/lib/security-policy";
-import { resolveReplyLanguage } from "@/lib/reply-language";
+import { resolveReplyLanguage, resolveTextReplyLanguage, textLanguageContract } from "@/lib/reply-language";
 import {
   extractUsage,
   extractStreamUsage,
@@ -760,23 +760,6 @@ export const Route = createFileRoute("/api/chat")({
           }));
 
 
-          const replyLanguage = resolveReplyLanguage(body.language, body.message);
-          const languageHint =
-            replyLanguage === "mni"
-              ? `
-
-# LANGUAGE CONTRACT — ROMANIZED MEITEILON
-Reply in natural Romanized Meiteilon using Latin letters. Match the user's casual spelling and level of formality. Use natural SOV grammar and attached suffixes, but do not force rigid textbook patterns. Mix in familiar English terms only where native speakers normally would. Before sending, silently remove invented words, Bengali/Hindi substitutions, and translation-like phrasing.`
-              : replyLanguage === "mni-mtei"
-                ? `
-
-# LANGUAGE CONTRACT — MEITEI MAYEK
-Reply in natural Meiteilon written in Meitei Mayek. Do not output a Latin transliteration first. Keep code, URLs, numbers, and proper nouns in their original form. Prefer short, idiomatic sentences and never invent spellings or vocabulary.`
-                : `
-
-# LANGUAGE CONTRACT — ENGLISH
-Reply in fluent natural English. Do not add Manipuri greetings or fillers unless the user asks for them.`;
-
           const webContext = webInfo
             ? `\n\n# WEB CONTEXT (live search: "${webInfo.query}", ${today})\n${webInfo.results}`
             : "";
@@ -796,6 +779,25 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
           const priorHistory = history
             .filter((m, idx) => !(idx === history.length - 1 && m.role === "user" && m.content === storedUserText))
             .map((m) => ({ ...m, content: trim(m.role === "user" ? stripImgs(m.content) : m.content) }));
+          const replyLanguage = textChat
+            ? resolveTextReplyLanguage(body.language, body.message, priorHistory.filter(m => m.role === "user").map(m => m.content))
+            : resolveReplyLanguage(body.language, body.message);
+          const languageHint = textChat ? textLanguageContract(replyLanguage) :
+            replyLanguage === "mni"
+              ? `
+
+# LANGUAGE CONTRACT — ROMANIZED MEITEILON
+Reply in natural Romanized Meiteilon using Latin letters. Match the user's casual spelling and level of formality. Use natural SOV grammar and attached suffixes, but do not force rigid textbook patterns. Mix in familiar English terms only where native speakers normally would. Before sending, silently remove invented words, Bengali/Hindi substitutions, and translation-like phrasing.`
+              : replyLanguage === "mni-mtei"
+                ? `
+
+# LANGUAGE CONTRACT — MEITEI MAYEK
+Reply in natural Meiteilon written in Meitei Mayek. Do not output a Latin transliteration first. Keep code, URLs, numbers, and proper nouns in their original form. Prefer short, idiomatic sentences and never invent spellings or vocabulary.`
+                : `
+
+# LANGUAGE CONTRACT — ENGLISH
+Reply in fluent natural English. Do not add Manipuri greetings or fillers unless the user asks for them.`;
+
           const userInfo =
             displayName || userAge
               ? `\n\nUSER: ${displayName || "?"}${userAge ? `, ${userAge}y` : ""}. Address by name naturally; never call user "Khullak".`
@@ -834,12 +836,12 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
             ? `\n\n# AVAILABLE AGENT TOOLS (MCP)\nYou have access to the following specialized tools via MCP:\n${mcpTools.map(t => `- ${t.name}: ${t.description}`).join("\n")}\nUse these tools when needed to provide accurate and up-to-date information.`
             : "";
 
-          const meiteilonGuard = replyLanguage === "en"
+          const meiteilonGuard = textChat || replyLanguage === "en"
             ? ""
             : "\n\nFinal language check: prefer a short native expression over a literal translation; keep spelling consistent; do not invent words; answer only the current request.";
 
           const messages = [
-            { role: "system", content: SYSTEM_PROMPT + (replyLanguage === "en" ? "" : MEITEILON_RULES) + userInfo + memoryBlock + summaryBlock + recentChatsBlock + languageHint + webContext + mcpContext + meiteilonGuard },
+            { role: "system", content: (textChat ? SYSTEM_PROMPT.replace("with native-level Meiteilon ability", "specializing in Meiteilon") : SYSTEM_PROMPT) + (textChat || replyLanguage === "en" ? "" : MEITEILON_RULES) + userInfo + memoryBlock + summaryBlock + recentChatsBlock + languageHint + webContext + mcpContext + meiteilonGuard },
             ...priorHistory.map((m) => ({ role: m.role, content: m.content })),
             { role: "user", content: finalUserContent },
           ];
@@ -880,7 +882,7 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
               // connection — threw away the user's question *and* whatever the
               // model had already written. persistTurn() is now called on every
               // exit path, including abort, and is idempotent. It returns the
-              // (vocabulary-corrected) text it actually inserted, or "" when
+              // text it actually inserted, or "" when
               // there was nothing to save.
               //
               // `isPlaceholder` marks a failure notice rather than a real reply.
@@ -896,8 +898,10 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
                 persisted = true;
                 const text = assistantText.trim();
                 if (!text) return "";
-                // Vocabulary correction.
-                const corrected = text
+                // Text is saved as streamed, without blind vocabulary replacement
+                // that can corrupt code, quotations and explanations. Legacy voice
+                // keeps its existing correction behavior.
+                const corrected = textChat ? text : text
                   .replace(/pangbageda/gi, "mateng pangjouge")
                   .replace(/amendaba/gi, "pendaba");
                 try {

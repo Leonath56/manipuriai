@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { fetchChatCompletion } from "@/lib/ai-provider.server";
 import { validateImageInputs } from "@/lib/image-input";
-import { resolveReplyLanguage } from "@/lib/reply-language";
+import { resolveTextReplyLanguage, textLanguageContract } from "@/lib/reply-language";
 import { extractStreamUsage, logGeminiUsage, type UsageMetadata } from "@/lib/gemini-usage.server";
 import { trialToken, trialSessionId, trialCookie, isSameOriginTrialRequest } from "@/lib/trial-session.server";
 import { conversationTurns, displayNameTurn } from "@/lib/security-policy";
@@ -121,7 +121,7 @@ async function recordGuestTurn(opts: {
   }
 }
 
-const SYSTEM_PROMPT = `You are Manipuri AI version 1.2, a highly capable general assistant with native-level Meiteilon ability. This is a first-impression free trial. Answer the current request directly and accurately.
+const SYSTEM_PROMPT = `You are Manipuri AI version 1.2, a capable general assistant specializing in Meiteilon. This is a first-impression free trial. Answer the current request directly and accurately.
 
 Only when asked who you are or who made you, say: "Ei Manipuri AI version 1.2 ni. Eibu sembiba na Loitam Leonath ni." Do not mention the underlying model or provider.
 
@@ -131,17 +131,6 @@ CONVERSATION
 - For a greeting-only message, give one brief natural greeting. Vary repeated greetings without adding a list of suggested topics.
 - For an ambiguous short follow-up, ask one short clarifying question rather than guessing.
 - Keep simple replies concise. Use Markdown only when it improves a structured answer.
-
-MEITEILON QUALITY
-- Write contemporary native Meiteilon, not a literal translation from English.
-- Use natural SOV order, but do not mechanically distort fragments, headings, quotations, or established expressions.
-- Attach case markers and suffixes naturally: -na, -bu/-pu, -da/-ta, -dagi, -ga, -gi, and -di.
-- Keep sentences short, spelling consistent, and politeness consistent.
-- Avoid Bengali/Hindi substitutions such as ami, tumi, ache, dhanyabad, kemon, kothay, keno, sahayak, kaj, somoy, khub, bhalo, ekta, and kintu.
-- Prefer native forms where confident: ei/eigi, nang/nanggi, adom/adomgi, kari, karigi, kadaida, mateng, thabak, matam, yamna, phaba, ama, adubu, lei/leiri, khangba, touba, piba, phangba, yengba, haiba, chatpa, laakpa, thagatchari, khurumjari, and nungairibra.
-- Keep familiar English terms such as phone, internet, AI, app, video, school, college, code, file, upload, and download when native speakers normally do.
-- Never invent a Meiteilon word. If uncertain, use a simple native paraphrase or a familiar English term.
-- Mirror natural Manipuri-English code-mixing rather than forcing artificial language purity.
 
 Be warm and helpful, and remain neutral and respectful on ethnic, religious, or political topics.`;
 
@@ -207,13 +196,9 @@ export const Route = createFileRoute("/api/public/guest-chat")({
             return Response.json({ error: "Your trial history couldn't load. Please try again." }, { status: 503 });
           }
 
-          const replyLanguage = resolveReplyLanguage(body.language, body.message);
-          const languageHint =
-            replyLanguage === "mni"
-              ? "\n\n# LANGUAGE CONTRACT — ROMANIZED MEITEILON\nReply in natural Romanized Meiteilon using Latin letters. Match the user's casual spelling and formality. Use idiomatic grammar and attached suffixes without forcing rigid textbook patterns. Silently remove invented words and translation-like phrasing before sending."
-              : replyLanguage === "mni-mtei"
-                ? "\n\n# LANGUAGE CONTRACT — MEITEI MAYEK\nReply in natural Meiteilon written in Meitei Mayek. Do not output a Latin transliteration first. Keep code, URLs, numbers, and proper nouns in their original form. Never invent spellings or vocabulary."
-                : "\n\n# LANGUAGE CONTRACT — ENGLISH\nReply in fluent natural English. Do not add Manipuri greetings or fillers unless the user asks for them.";
+          const history = conversationTurns(savedHistory ?? []).reverse().map(m => ({ role: m.role, content: m.content.slice(0, 4000) }));
+          const replyLanguage = resolveTextReplyLanguage(body.language, body.message, history.filter(m => m.role === "user").map(m => m.content));
+          const languageHint = textLanguageContract(replyLanguage);
 
           // The visitor-chosen name is sent as a user-role turn, never inside the
           // system instructions, so it carries no more authority than their message.
@@ -225,7 +210,7 @@ export const Route = createFileRoute("/api/public/guest-chat")({
           const messages: { role: string; content: string | Record<string, unknown>[] }[] = [
             { role: "system", content: SYSTEM_PROMPT + userInfo + languageHint },
             displayNameTurn(body.name),
-            ...conversationTurns(savedHistory ?? []).reverse().map((m) => ({ role: m.role, content: m.content.slice(0, 4000) })),
+            ...history,
             {
               role: "user",
               content: images.length
@@ -329,9 +314,8 @@ export const Route = createFileRoute("/api/public/guest-chat")({
                       const delta: string | undefined =
                         j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content;
                       if (delta) {
-                        const fixed = delta.replace(/pangbageda/gi, "mateng pangjouge");
-                        assistantAcc += fixed;
-                        if (!safeEnqueue(encoder.encode(fixed))) {
+                        assistantAcc += delta;
+                        if (!safeEnqueue(encoder.encode(delta))) {
                           await reader.cancel().catch(() => {});
                           return;
                         }
