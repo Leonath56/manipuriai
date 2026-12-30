@@ -44,7 +44,7 @@ function VoiceMode() {
   const tts = useServerFn(synthesizeSpeech);
 
   const [status, setStatus] = useState<Status>("idle");
-  const [lang, setLang] = useState<Lang>("auto");
+  const [lang, setLang] = useState<Lang>("mni-mtei");
   const [gender, setGender] = useState<"male" | "female">(() => {
     if (typeof window === "undefined") return "female";
     return (localStorage.getItem("voice-gender") as "male" | "female") || "female";
@@ -76,13 +76,22 @@ function VoiceMode() {
   const abortRef = useRef<AbortController | null>(null);
   const stoppedRef = useRef(false);
   const turnIdRef = useRef(0);
-  const langRef = useRef<Lang>("auto");
+  const langRef = useRef<Lang>("mni-mtei");
   useEffect(() => { langRef.current = lang; }, [lang]);
+  const mutedRef = useRef(isMuted);
+  const micMutedRef = useRef(isMicMuted);
+  const genderRef = useRef(gender);
+  const openingMicRef = useRef(false);
+  useEffect(() => { mutedRef.current = isMuted; }, [isMuted]);
+  useEffect(() => { micMutedRef.current = isMicMuted; }, [isMicMuted]);
+  useEffect(() => { genderRef.current = gender; }, [gender]);
 
   const cleanupMic = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.onstop = null;
+      recorderRef.current.ondataavailable = null;
       try { recorderRef.current.stop(); } catch { /* ignore */ }
     }
     recorderRef.current = null;
@@ -118,7 +127,9 @@ function VoiceMode() {
   }, []);
 
   const startListening = useCallback(async () => {
-    if (stoppedRef.current) return;
+    if (stoppedRef.current || openingMicRef.current || streamRef.current) return;
+    openingMicRef.current = true;
+    const openingTurn = turnIdRef.current;
     setError(null);
     setTranscript("");
     setReply("");
@@ -127,15 +138,19 @@ function VoiceMode() {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
+      if (stoppedRef.current || openingTurn !== turnIdRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       const ctx = new AudioContext();
       audioCtxRef.current = ctx;
       
       // Explicitly sync tracks with the current isMicMuted state
       stream.getAudioTracks().forEach(track => { 
-        track.enabled = !isMicMuted; 
+        track.enabled = !micMutedRef.current; 
       });
-      setIsHardwareMuted(isMicMuted);
+      setIsHardwareMuted(micMutedRef.current);
 
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -151,12 +166,13 @@ function VoiceMode() {
       chunksRef.current = [];
       rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunksRef.current.push(e.data); };
       rec.onstop = async () => {
+        if (stoppedRef.current || recorderRef.current !== rec) return;
         const blob = new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" });
         chunksRef.current = [];
         cleanupMic();
         
         // If mic is muted, we don't process the audio
-        if (isMicMuted) {
+        if (micMutedRef.current) {
           // Reset spokeRef and start fresh
           spokeRef.current = false;
           if (!stoppedRef.current) startListening();
@@ -187,9 +203,9 @@ function VoiceMode() {
         setLevel(Math.min(1, rms * 4));
 
         const SPEAK_THRESHOLD = 0.025;
-        const SILENCE_MS = 2800;
+        const SILENCE_MS = 1200;
         const now = performance.now();
-        if (rms > SPEAK_THRESHOLD && !isMicMuted) {
+        if (rms > SPEAK_THRESHOLD && !micMutedRef.current) {
           spokeRef.current = true;
           silenceStartRef.current = performance.now(); // reset silence start when speaking
         } else if (spokeRef.current) {
@@ -200,7 +216,7 @@ function VoiceMode() {
               return;
             }
           }
-        } else if (isMicMuted) {
+        } else if (micMutedRef.current) {
           // If muted and hasn't spoken yet, just keep the timer at null
           silenceStartRef.current = null;
         }
@@ -212,11 +228,19 @@ function VoiceMode() {
       setError(msg);
       setStatus("idle");
       cleanupMic();
+    } finally {
+      openingMicRef.current = false;
     }
   }, [cleanupMic, stopSpeaking]);
 
   const handleAudio = useCallback(async (blob: Blob) => {
+    if (stoppedRef.current) return;
     const myTurn = ++turnIdRef.current;
+    const turnLanguage = langRef.current;
+    const controller = new AbortController();
+    abortRef.current?.abort();
+    abortRef.current = controller;
+    const active = () => !controller.signal.aborted && !stoppedRef.current && myTurn === turnIdRef.current;
     setStatus("thinking");
     try {
       const { data: sess } = await supabase.auth.getSession();
@@ -225,15 +249,18 @@ function VoiceMode() {
 
       // Preprocess: mono, 16kHz, high-pass, peak-normalize → WAV
       const processed = await preprocessAudio(blob);
+      if (!active()) return;
       const fd = new FormData();
       const ext = processed.type.includes("wav") ? "wav"
         : (blob.type.includes("mp4") ? "mp4" : blob.type.includes("mpeg") ? "mp3" : "webm");
       fd.append("file", processed, `recording.${ext}`);
-      fd.append("language", langRef.current);
+      fd.append("language", turnLanguage);
+      fd.append("source", "voice");
       const tRes = await fetch("/api/transcribe", {
-        method: "POST", headers: { Authorization: `Bearer ${token}` }, body: fd,
+        method: "POST", headers: { Authorization: `Bearer ${token}` }, body: fd, signal: controller.signal,
       });
       const tJson = await tRes.json().catch(() => ({}));
+      if (!active()) return;
       if (!tRes.ok) throw new Error(tJson.error || `Transcribe failed (${tRes.status})`);
       const userText: string = (tJson.text ?? "").trim();
       if (!userText) {
@@ -243,17 +270,16 @@ function VoiceMode() {
       }
       setTranscript(userText);
 
-      abortRef.current = new AbortController();
       let acc = "";
       const { reply: full, aborted } = await streamChat({
         chatId: chatIdRef.current,
         message: userText,
-        language: langRef.current,
+        language: turnLanguage,
         mode: "instant",
         source: "voice",
-        signal: abortRef.current.signal,
-        onMeta: (m) => { chatIdRef.current = m.chatId; },
-        onChunk: (d) => { acc += d; setReply(acc); },
+        signal: controller.signal,
+        onMeta: (m) => { if (active()) chatIdRef.current = m.chatId; },
+        onChunk: (d) => { if (active()) { acc += d; setReply(acc); } },
       });
       // A stop no longer throws — it returns whatever streamed so far. Don't
       // speak a reply the user just interrupted.
@@ -263,20 +289,18 @@ function VoiceMode() {
         if (!stoppedRef.current) startListening();
         return;
       }
+      const voiceGender = genderRef.current;
+      const resumeAfterMute = () => {
+        if (!active()) return;
+        setStatus("idle");
+        setTimeout(() => { if (active()) startListening(); }, 700);
+      };
+      // Skip the paid speech request entirely when sound is muted.
+      if (mutedRef.current) { resumeAfterMute(); return; }
       setStatus("speaking");
-      const audio = await tts({ data: { text: speak, gender } });
-      if (stoppedRef.current || myTurn !== turnIdRef.current) return;
-      if (isMuted) {
-        // If muted, we don't play the audio, but we need to transition back to idle/listening
-        // so the conversation can continue. We'll wait a brief moment to simulate the "thought" finishing.
-        setTimeout(() => {
-          if (myTurn === turnIdRef.current) {
-            setStatus("idle");
-            if (!stoppedRef.current) startListening();
-          }
-        }, 1500);
-        return;
-      }
+      const audio = await tts({ data: { text: speak, gender: voiceGender, language: turnLanguage } });
+      if (!active()) return;
+      if (mutedRef.current) { resumeAfterMute(); return; }
       // Ensure no prior audio is still around (defensive against overlap)
       stopSpeaking();
 
@@ -286,7 +310,7 @@ function VoiceMode() {
         if (typeof window !== "undefined" && "speechSynthesis" in window) {
           const utter = new SpeechSynthesisUtterance(speak);
           utter.rate = 0.95;
-          utter.pitch = gender === "male" ? 0.9 : 1.1;
+          utter.pitch = voiceGender === "male" ? 0.9 : 1.1;
           utter.onend = () => {
             if (myTurn !== turnIdRef.current) return;
             setStatus("idle");
@@ -317,31 +341,36 @@ function VoiceMode() {
         stopSpeaking();
         if (!stoppedRef.current) startListening();
       };
-      await el.play().catch(() => {});
+      await el.play();
     } catch (e) {
+      if (!active()) return;
+      stopSpeaking();
       const msg = e instanceof Error ? e.message : "Something went wrong";
       setError(msg);
       toast.error(msg);
       setStatus("idle");
       // Auto-recover: try to listen again after a small delay
-      setTimeout(() => { if (!stoppedRef.current) startListening(); }, 800);
+      setTimeout(() => { if (active()) startListening(); }, 800);
     }
   }, [startListening, stopSpeaking, tts]);
 
-  // Auto-start on mount
+  // Auto-start only after the existing paid-plan check succeeds.
   useEffect(() => {
+    if (planLoading || (plan !== "pro" && plan !== "max")) return;
     stoppedRef.current = false;
     startListening();
     return () => {
       stoppedRef.current = true;
+      turnIdRef.current++;
       abortRef.current?.abort();
       cleanupMic();
       stopSpeaking();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [plan, planLoading]);
 
   const onOrbTap = () => {
+    if (planLoading || (plan !== "pro" && plan !== "max")) return;
     if (status === "speaking") {
       // Interrupt AI and start listening again — invalidate any pending turn
       turnIdRef.current++;
@@ -432,6 +461,7 @@ function VoiceMode() {
             size="icon"
             onClick={() => {
               const newState = !isMicMuted;
+              micMutedRef.current = newState;
               setIsMicMuted(newState);
               if (streamRef.current) {
                 streamRef.current.getAudioTracks().forEach(track => {
@@ -458,7 +488,7 @@ function VoiceMode() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => setIsMuted(!isMuted)}
+            onClick={() => { mutedRef.current = !isMuted; setIsMuted(!isMuted); }}
             className="text-white hover:bg-white/10"
             aria-label={isMuted ? "Unmute voice" : "Mute voice"}
             title={isMuted ? "Unmute voice" : "Mute voice"}
