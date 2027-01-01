@@ -1,3 +1,4 @@
+import { mayek, useMayekVoice } from "@/lib/use-mayek-voice";
 import { Suspense, useState, useRef, useEffect, useMemo, useCallback, memo, type CSSProperties } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
@@ -794,6 +795,7 @@ const MessageRow = memo(function MessageRow({
   const [correctionNote, setCorrectionNote] = useState("");
   const [savingCorrection, setSavingCorrection] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const nativeVoice = useMayekVoice();
   const tts = useServerFn(synthesizeSpeech);
   const isUser = message.role === "user";
   const copy = async () => {
@@ -822,6 +824,8 @@ const MessageRow = memo(function MessageRow({
   );
 
   const speak = async () => {
+    if (nativeVoice.status) return nativeVoice.stop();
+    if (mayek.test(message.content)) return nativeVoice.play(message.content, "male", 8);
     if (ttsState === "playing") {
       audioRef.current?.pause();
       audioRef.current = null;
@@ -1056,12 +1060,12 @@ const MessageRow = memo(function MessageRow({
                     className={actionBtn}
                     onClick={speak}
                     disabled={ttsState === "loading"}
-                    aria-label={ttsState === "playing" ? "Stop reading aloud" : "Read aloud in Manipuri"}
-                    title={ttsState === "playing" ? "Stop reading" : "Read aloud in Manipuri"}
+                    aria-label={nativeVoice.status || ttsState === "playing" ? "Stop reading aloud" : "Read aloud in Manipuri"}
+                    title={nativeVoice.status || ttsState === "playing" ? "Stop reading" : "Read aloud in Manipuri"}
                   >
                     {ttsState === "loading" ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : ttsState === "playing" ? (
+                    ) : nativeVoice.status || ttsState === "playing" ? (
                       <Square className="h-3.5 w-3.5 fill-current" />
                     ) : (
                       <Volume2 className="h-3.5 w-3.5" />

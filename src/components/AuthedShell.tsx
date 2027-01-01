@@ -39,6 +39,7 @@ import {
   Shield,
   ImageIcon,
   Sparkles,
+  Volume2,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -272,6 +273,11 @@ export function ChatSidebar({
         <Link to="/image" onClick={onClose} className="block">
           <Button variant="outline" className={navItem}>
             <Sparkles className="h-4 w-4 text-gold" /> Create image
+          </Button>
+        </Link>
+        <Link to="/read-aloud" onClick={onClose} className="block">
+          <Button variant="outline" className={navItem}>
+            <Volume2 className="h-4 w-4 text-gold" /> Voice generation
           </Button>
         </Link>
       </div>

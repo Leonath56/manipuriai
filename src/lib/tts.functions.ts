@@ -8,6 +8,7 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
   .inputValidator((data) =>
     z.object({
       text: z.string().min(1).max(4000),
+      steps: z.union([z.literal(8), z.literal(16), z.literal(32)]).optional(),
       gender: z.enum(["male", "female"]).optional(),
     }).parse(data)
   )
@@ -20,6 +21,20 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
     const row = Array.isArray(rows) ? rows[0] : rows;
     if (!hasPaidVoice(row?.plan)) {
       return { audio: null, mime: null, fallback: true as const, reason: "free_plan" };
+    }
+
+    if (data.steps && /[ꯀ-ꯚꫠ-ꫪ]/u.test(data.text)) {
+      const url = process.env.MEITEILON_TTS_URL;
+      const token = process.env.MEITEILON_TTS_TOKEN;
+      if (!url?.startsWith("https://") || !token) throw new Error("Manipuri voice server is not configured.");
+      const response = await fetch(url, {
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(90000),
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ text: data.text, speaker: data.gender === "female" ? "F" : "M", steps: data.steps ?? 32 }),
+      });
+      if (!response.ok || !response.headers.get("content-type")?.startsWith("audio/wav"))
+        throw new Error("Manipuri voice server unavailable. Try again.");
+      return { audio: Buffer.from(await response.arrayBuffer()).toString("base64"), mime: "audio/wav", fallback: false as const };
     }
 
     const apiKey = process.env.LOVABLE_API_KEY;

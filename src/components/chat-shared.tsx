@@ -21,7 +21,7 @@ import {
   ImagePlus,
   X,
   AudioLines,
-  Sparkles,
+  Volume2,
   Languages,
   Mic,
   Wand2,
@@ -166,7 +166,6 @@ export function Composer({
   setMode,
   onStop,
   containerRef,
-  onRequestImage,
   onRequestVoice,
   onRequestDictation,
   placeholder,
@@ -536,12 +535,12 @@ export function Composer({
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={() => (onRequestImage ? onRequestImage() : navigate({ to: "/image" }))}
-                aria-label="Create an image"
-                title="Create an image"
+                onClick={() => navigate({ to: "/read-aloud" })}
+                aria-label="Read aloud"
+                title="Read aloud"
                 className="h-9 w-9 shrink-0 rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
               >
-                <Sparkles className="h-[18px] w-[18px]" />
+                <Volume2 className="h-[18px] w-[18px]" />
               </Button>
               <Button
                 type="button"
