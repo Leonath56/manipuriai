@@ -31,6 +31,7 @@ import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedChatRouteImport } from './routes/_authenticated/chat'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedImageRouteImport } from './routes/_authenticated/image'
+import { Route as AuthenticatedReadAloudRouteImport } from './routes/_authenticated/read-aloud'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
 import { Route as AuthenticatedVoiceRouteImport } from './routes/_authenticated/voice'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
@@ -154,6 +155,11 @@ const AuthenticatedImageRoute = AuthenticatedImageRouteImport.update({
   path: '/image',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedReadAloudRoute = AuthenticatedReadAloudRouteImport.update({
+  id: '/read-aloud',
+  path: '/read-aloud',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedProfileRoute = AuthenticatedProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -234,6 +240,7 @@ export interface FileRoutesByFullPath {
   '/chat': typeof AuthenticatedChatRouteWithChildren
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/image': typeof AuthenticatedImageRoute
+  '/read-aloud': typeof AuthenticatedReadAloudRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/voice': typeof AuthenticatedVoiceRoute
   '/api/chat': typeof ApiChatRoute
@@ -267,6 +274,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AuthenticatedAdminRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/image': typeof AuthenticatedImageRoute
+  '/read-aloud': typeof AuthenticatedReadAloudRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/voice': typeof AuthenticatedVoiceRoute
   '/api/chat': typeof ApiChatRoute
@@ -303,6 +311,7 @@ export interface FileRoutesById {
   '/_authenticated/chat': typeof AuthenticatedChatRouteWithChildren
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/image': typeof AuthenticatedImageRoute
+  '/_authenticated/read-aloud': typeof AuthenticatedReadAloudRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/_authenticated/voice': typeof AuthenticatedVoiceRoute
   '/api/chat': typeof ApiChatRoute
@@ -339,6 +348,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/dashboard'
     | '/image'
+    | '/read-aloud'
     | '/profile'
     | '/voice'
     | '/api/chat'
@@ -372,6 +382,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/dashboard'
     | '/image'
+    | '/read-aloud'
     | '/profile'
     | '/voice'
     | '/api/chat'
@@ -407,6 +418,7 @@ export interface FileRouteTypes {
     | '/_authenticated/chat'
     | '/_authenticated/dashboard'
     | '/_authenticated/image'
+    | '/_authenticated/read-aloud'
     | '/_authenticated/profile'
     | '/_authenticated/voice'
     | '/api/chat'
@@ -604,6 +616,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedImageRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/read-aloud': {
+      id: '/_authenticated/read-aloud'
+      path: '/read-aloud'
+      fullPath: '/read-aloud'
+      preLoaderRoute: typeof AuthenticatedReadAloudRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/profile': {
       id: '/_authenticated/profile'
       path: '/profile'
@@ -702,6 +721,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedChatRoute: typeof AuthenticatedChatRouteWithChildren
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedImageRoute: typeof AuthenticatedImageRoute
+  AuthenticatedReadAloudRoute: typeof AuthenticatedReadAloudRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
   AuthenticatedVoiceRoute: typeof AuthenticatedVoiceRoute
 }
@@ -711,6 +731,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedChatRoute: AuthenticatedChatRouteWithChildren,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedImageRoute: AuthenticatedImageRoute,
+  AuthenticatedReadAloudRoute: AuthenticatedReadAloudRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
   AuthenticatedVoiceRoute: AuthenticatedVoiceRoute,
 }
