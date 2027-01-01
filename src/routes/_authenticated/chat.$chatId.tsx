@@ -825,7 +825,7 @@ const MessageRow = memo(function MessageRow({
 
   const speak = async () => {
     if (nativeVoice.status) return nativeVoice.stop();
-    if (mayek.test(message.content)) return nativeVoice.play(message.content);
+    if (mayek.test(message.content)) return nativeVoice.play(message.content, "male", 8);
     if (ttsState === "playing") {
       audioRef.current?.pause();
       audioRef.current = null;
