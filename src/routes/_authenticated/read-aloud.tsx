@@ -41,12 +41,12 @@ function Studio() {
   }
   const field = "mt-2 block w-full rounded-xl border bg-background p-3 text-foreground";
   return <AuthedShell>
-    <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-8">
-      <div className="mx-auto max-w-3xl space-y-6 py-6">
-        <h1 className="text-3xl font-semibold tracking-tight">Manipuri AI TTS Studio</h1>
+    <main className="h-full min-h-0 overflow-y-auto overscroll-y-contain p-4 sm:p-8">
+      <div className="mx-auto max-w-3xl space-y-4 pt-1 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:space-y-6 sm:py-6">
+        <h1 className="text-2xl font-semibold sm:text-3xl tracking-tight">Manipuri AI TTS Studio</h1>
         <section className="space-y-5 rounded-2xl border bg-card p-4 sm:p-6">
           <label className="block">Manipuri script · Meitei Mayek
-            <textarea className={field+" min-h-64 text-xl leading-loose"} maxLength={12000}
+            <textarea className={field+" min-h-36 text-xl leading-loose sm:min-h-64"} maxLength={12000}
               value={text} onChange={e=>example === null ? setDraft(e.target.value) : setExample(e.target.value)} disabled={!!status}
               placeholder="Type a script or choose an example below…" />
           </label>
