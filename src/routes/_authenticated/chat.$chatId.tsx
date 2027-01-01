@@ -1,3 +1,4 @@
+import { romanSpeech } from "@/lib/roman-speech";
 import { mayek, useMayekVoice } from "@/lib/use-mayek-voice";
 import { Suspense, useState, useRef, useEffect, useMemo, useCallback, memo, type CSSProperties } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -825,7 +826,8 @@ const MessageRow = memo(function MessageRow({
 
   const speak = async () => {
     if (nativeVoice.status) return nativeVoice.stop();
-    if (mayek.test(message.content)) return nativeVoice.play(message.content, "male", 8);
+    const spoken = mayek.test(message.content) ? message.content : romanSpeech(message.content);
+    if (spoken) return nativeVoice.play(spoken, "male", 8);
     if (ttsState === "playing") {
       audioRef.current?.pause();
       audioRef.current = null;
