@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { PLAN_LIMITS, todayIst, type Plan } from "@/lib/plans";
 import { parseImageRequest } from "@/lib/image-intent";
-import { imageGenerationPlanError } from "@/lib/image-access";
+import { imageCreditPeriod, imageGenerationPlanError } from "@/lib/image-access";
 import { validateImageInputs } from "@/lib/image-input";
 import { fetchChatCompletion, fetchLegacyChatCompletion, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
 import { getActiveMcpServers, listMcpTools, callAuthorizedMcpTool } from "@/lib/mcp-client.server";
@@ -503,15 +503,13 @@ export const Route = createFileRoute("/api/chat")({
             // One inline image consumes one credit atomically. Fail closed if
             // the database cannot confirm the allowance, and refund the daily
             // message charge because no image was generated.
-            const periodStart = effPlanRow?.subscription_start
-              ? String(effPlanRow.subscription_start).slice(0, 10)
-              : undefined;
+            const periodStart = imageCreditPeriod(effPlanRow?.subscription_start);
             const { data: imageCreditsRemaining, error: imageCreditError } =
               await supabaseAdmin.rpc("consume_image_credits", {
                 _user_id: userId,
                 _count: 1,
                 _limit: 3,
-                ...(periodStart ? { _period_start: periodStart } : {}),
+                _period_start: periodStart,
               });
             if (imageCreditError || typeof imageCreditsRemaining !== "number") {
               console.error("[chat] consume_image_credits failed", imageCreditError);
@@ -536,7 +534,7 @@ export const Route = createFileRoute("/api/chat")({
               if (!imageCreditCharged) return;
               imageCreditCharged = false;
               try {
-                await supabaseAdmin.rpc("refund_image_credits", { _user_id: userId, _count: 1 });
+                await supabaseAdmin.rpc("refund_image_credits", { _user_id: userId, _count: 1, _period_start: periodStart });
               } catch {
                 // best-effort — preserve the original generation error
               }

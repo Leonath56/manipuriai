@@ -33,3 +33,9 @@
 - [x] Saved memory readable only by its owner.
 - [x] Voice chat requires an active Pro or Max plan on the server.
 - [x] Trial refunds are atomic; admin errors hide database details.
+
+# Selected security fixes (Jan 2)
+- [x] Messages can only be added or moved into the sender's own chats.
+- [x] Image refunds apply only to the billing period charged.
+- [x] Trial refunds return the shared daily allowance; cancelled trial messages count.
+- [x] Trial visitors' network addresses are readable by the server only.

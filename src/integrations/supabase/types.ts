@@ -588,10 +588,12 @@ export type Database = {
         Args: { _usage_date: string; _user_id: string }
         Returns: number
       }
-      refund_image_credits: {
-        Args: { _count: number; _user_id: string }
-        Returns: number
-      }
+      refund_image_credits:
+        | { Args: { _count: number; _user_id: string }; Returns: number }
+        | {
+            Args: { _count: number; _period_start: string; _user_id: string }
+            Returns: number
+          }
       release_guest_message: {
         Args: { p_session_id: string }
         Returns: undefined
