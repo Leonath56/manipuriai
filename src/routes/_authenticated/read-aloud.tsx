@@ -7,8 +7,17 @@ export const Route = createFileRoute("/_authenticated/read-aloud")({
   component: Studio,
 });
 
+const examples = [
+  "ꯈꯨꯔꯨꯝꯖꯔꯤ꯫",
+  "ꯅꯍꯥꯛ ꯀꯔꯝꯅꯥ ꯂꯩꯔꯤꯕꯅꯣ?",
+  "ꯊꯥꯒꯠꯆꯔꯤ꯫",
+  "ꯈꯨꯔꯨꯝꯖꯔꯤ꯫ ꯉꯁꯤ ꯑꯩꯅꯥ ꯅꯪꯕꯨ ꯀꯔꯤ ꯃꯇꯦꯪ ꯄꯥꯪꯒꯗꯒꯦ?",
+];
+
 function Studio() {
-  const [text, setText] = useState("");
+  const [draft, setDraft] = useState("");
+  const [example, setExample] = useState<string | null>(null);
+  const text = example ?? draft;
   const [gender, setGender] = useState<"male" | "female">("male");
   const [steps, setSteps] = useState<8 | 16 | 32>(32);
   const { play, stop, status, wav, progress } = useMayekVoice();
@@ -39,9 +48,27 @@ function Studio() {
         <section className="space-y-5 rounded-2xl border bg-card p-4 sm:p-6">
           <label className="block">Manipuri script · Meitei Mayek
             <textarea className={field+" min-h-64 text-xl leading-loose"} maxLength={12000}
-              value={text} onChange={e=>setText(e.target.value)} disabled={!!status}
-              placeholder="Paste your Meitei Mayek script here…" />
+              value={text} onChange={e=>example === null ? setDraft(e.target.value) : setExample(e.target.value)} disabled={!!status}
+              placeholder="Type a script or choose an example below…" />
           </label>
+          <fieldset disabled={!!status} className="min-w-0 space-y-2">
+            <legend className="text-sm font-medium text-muted-foreground">Try an example</legend>
+            <div className="flex flex-wrap gap-2">
+              {examples.map(sentence => (
+                <button key={sentence} type="button" aria-pressed={example === sentence}
+                  onClick={() => setExample(sentence)}
+                  className="max-w-full rounded-xl border px-3 py-2 text-left text-base leading-relaxed hover:bg-accent focus-visible:outline focus-visible:outline-2 aria-pressed:border-emerald-500 aria-pressed:bg-emerald-500/10 disabled:opacity-50">
+                  {sentence}
+                </button>
+              ))}
+            </div>
+            {example !== null && (
+              <button type="button" onClick={() => setExample(null)}
+                className="text-sm underline underline-offset-4 disabled:opacity-50">
+                {draft ? "Restore my script" : "Clear example"}
+              </button>
+            )}
+          </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
             <label>Voice<select className={field} disabled={!!status} value={gender}
               onChange={e=>setGender(e.target.value === "female" ? "female" : "male")}>
