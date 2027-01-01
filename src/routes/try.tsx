@@ -73,7 +73,7 @@ function TrialSidebar({ onSignIn, onClose }: { onSignIn: () => void; onClose: ()
           </span>
           <span className="truncate">Manipuri AI</span>
           <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            v1.2
+            v1.3
           </span>
         </Link>
         <Button
@@ -400,7 +400,7 @@ function TryPage() {
           <Link to="/" className="flex min-w-0 flex-1 items-center justify-center gap-1.5 md:justify-start">
             <span className="truncate font-display text-base font-semibold">Manipuri AI</span>
             <span className="shrink-0 rounded-full border border-gold/25 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold">
-              v1.2
+              v1.3
             </span>
           </Link>
           <div className="flex items-center gap-2">

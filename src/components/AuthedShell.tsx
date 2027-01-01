@@ -243,7 +243,7 @@ export function ChatSidebar({
           </span>
           <span className="truncate">Manipuri AI</span>
           <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            v1.2
+            v1.3
           </span>
         </Link>
         {/*
@@ -829,7 +829,7 @@ export function AuthedShell({ children }: { children: React.ReactNode }) {
               Manipuri AI
             </span>
             <span className="shrink-0 rounded-full border border-gold/25 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold">
-              v1.2
+              v1.3
             </span>
           </Link>
 
