@@ -81,8 +81,10 @@ async function reserveGuestMessage(opts: {
 }
 
 /**
- * Hand the reserved message back when the model produced nothing at all, so a
- * provider outage doesn't silently spend someone's free trial.
+ * Hand the reserved message back (to the visitor and to the shared daily
+ * allowance) when our side or the provider failed, so an outage doesn't spend
+ * someone's free trial. Never call it for something a visitor can cause at will,
+ * such as cancelling: repeating that would buy unlimited paid model calls.
  */
 async function releaseGuestMessage(sessionId: string) {
   try {
@@ -162,7 +164,7 @@ export const Route = createFileRoute("/api/public/guest-chat")({
             null;
 
           // Server-enforced free-trial limit. Do NOT trust any client counter.
-          // Spent before the model runs, and refunded below if nothing streamed.
+          // Spent before the model runs, and refunded below if the provider fails.
           const reservation = await reserveGuestMessage({
             guestId: await trialSessionId(token),
             name: body.name,
@@ -261,8 +263,8 @@ export const Route = createFileRoute("/api/public/guest-chat")({
                   safeEnqueue(
                     encoder.encode("Manipuri AI couldn't answer just now. Please try again."),
                   );
+                  await releaseGuestMessage(sessionId);
                 }
-                await releaseGuestMessage(sessionId);
                 safeClose();
                 return;
               }
@@ -318,8 +320,7 @@ export const Route = createFileRoute("/api/public/guest-chat")({
                 }
               } catch (err) {
                 if (request.signal.aborted || closed || (err as Error)?.name === "AbortError") {
-                  // Cancelled with nothing shown: give the message back.
-                  if (!assistantAcc) await releaseGuestMessage(sessionId);
+                  // Cancelled by the visitor: the model already ran, so it counts.
                   safeClose();
                   return;
                 }
@@ -360,10 +361,9 @@ export const Route = createFileRoute("/api/public/guest-chat")({
                   userMessage: body.message,
                   assistantMessage: assistantAcc,
                 });
-              } else {
-                // Provider closed the stream without emitting a token.
-                await releaseGuestMessage(sessionId);
               }
+              // An empty answer still counts: the model ran, and a visitor can
+              // cause one on purpose (by cancelling or with a refused prompt).
 
               safeClose();
             },

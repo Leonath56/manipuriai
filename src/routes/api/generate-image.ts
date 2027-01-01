@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { chatCompletionsEndpoint } from "@/lib/ai-provider.server";
+import { imageCreditPeriod } from "@/lib/image-access";
 
 const BodySchema = z.object({
   chatId: z.string().uuid().nullable(),
@@ -98,9 +99,7 @@ export const Route = createFileRoute("/api/generate-image")({
           // Hard cap: 3 images per subscription period, enforced atomically in
           // the database so simultaneous requests cannot slip past the limit.
           const IMAGE_LIMIT = 3;
-          const periodStart = effRow?.subscription_start
-            ? String(effRow.subscription_start).slice(0, 10)
-            : undefined;
+          const periodStart = imageCreditPeriod(effRow?.subscription_start);
           // consume_image_credits is a scalar RPC: supabase-js resolves it to a
           // response object ({ data, error }), where data is the returned
           // integer (remaining credits, or -1 when the request was rejected).
@@ -109,7 +108,7 @@ export const Route = createFileRoute("/api/generate-image")({
               _user_id: userId,
               _count: body.count,
               _limit: IMAGE_LIMIT,
-              ...(periodStart ? { _period_start: periodStart } : {}),
+              _period_start: periodStart,
             });
           // Fail closed: if the credit check itself failed we cannot verify
           // the user is within the limit, so refuse instead of charging up.
@@ -212,6 +211,7 @@ export const Route = createFileRoute("/api/generate-image")({
             await supabaseAdmin.rpc("refund_image_credits", {
               _user_id: userId,
               _count: body.count,
+              _period_start: periodStart,
             });
             const msg = e instanceof Error ? e.message : "Image generation failed";
             const isRate = /\b429\b/.test(msg);
