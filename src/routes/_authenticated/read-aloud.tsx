@@ -44,14 +44,30 @@ function Studio() {
     <main className="h-full min-h-0 overflow-y-auto overscroll-y-contain p-4 sm:p-8">
       <div className="mx-auto max-w-3xl space-y-4 pt-1 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:space-y-6 sm:py-6">
         <h1 className="text-2xl font-semibold sm:text-3xl tracking-tight">Manipuri AI TTS Studio</h1>
-        <section className="space-y-5 rounded-2xl border bg-card p-4 sm:p-6">
-          <label className="block">Manipuri script · Meitei Mayek
-            <textarea className={field+" min-h-36 text-xl leading-loose sm:min-h-64"} maxLength={12000}
+        <section className="space-y-3 rounded-2xl border bg-card p-3 sm:space-y-5 sm:p-6">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="studio-script" className="text-sm sm:text-base">Manipuri script · Meitei Mayek</label>
+              <select aria-label="Voice" className="h-11 shrink-0 rounded-xl border bg-background px-2 text-base text-foreground" disabled={!!status} value={gender}
+                onChange={e=>setGender(e.target.value === "female" ? "female" : "male")}>
+                <option value="male">Male</option><option value="female">Female</option>
+              </select>
+            </div>
+            <textarea id="studio-script" className={field+" h-28 text-lg leading-relaxed sm:min-h-64 sm:text-xl sm:leading-loose"} maxLength={12000}
               value={text} onChange={e=>example === null ? setDraft(e.target.value) : setExample(e.target.value)} disabled={!!status}
               placeholder="Type a script or choose an example below…" />
-          </label>
+          </div>
           <fieldset disabled={!!status} className="min-w-0 space-y-2">
-            <legend className="text-sm font-medium text-muted-foreground">Try an example</legend>
+            <legend className="sr-only">Try an example</legend>
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span aria-hidden="true" className="font-medium text-muted-foreground">Try an example</span>
+              {example !== null && (
+                <button type="button" onClick={() => setExample(null)}
+                  className="text-sm underline underline-offset-4 disabled:opacity-50">
+                  {draft ? "Restore my script" : "Clear example"}
+                </button>
+              )}
+            </div>
             <div className="flex flex-wrap gap-2">
               {examples.map(sentence => (
                 <button key={sentence} type="button" aria-pressed={example === sentence}
@@ -61,19 +77,10 @@ function Studio() {
                 </button>
               ))}
             </div>
-            {example !== null && (
-              <button type="button" onClick={() => setExample(null)}
-                className="text-sm underline underline-offset-4 disabled:opacity-50">
-                {draft ? "Restore my script" : "Clear example"}
-              </button>
-            )}
           </fieldset>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label>Voice<select className={field} disabled={!!status} value={gender}
-              onChange={e=>setGender(e.target.value === "female" ? "female" : "male")}>
-              <option value="male">Male</option><option value="female">Female</option>
-            </select></label>
-            <label>Voice quality<select className={field} disabled={!!status} value={steps}
+          <div>
+            <label className="flex flex-wrap items-center justify-between gap-2 text-sm sm:text-base">Voice quality
+              <select className="h-11 min-w-0 max-w-full rounded-xl border bg-background px-2 text-base text-foreground" disabled={!!status} value={steps}
               onChange={e=>setSteps(Number(e.target.value) as 8 | 16 | 32)}>
               <option value={32}>Full quality — 32 steps</option>
               <option value={16}>Balanced — 16 steps</option>
