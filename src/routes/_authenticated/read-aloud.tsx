@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { AuthedShell } from "@/components/AuthedShell";
 import { useMayekVoice, mayek } from "@/lib/use-mayek-voice";
 
@@ -11,7 +11,26 @@ function Studio() {
   const [text, setText] = useState("");
   const [gender, setGender] = useState<"male" | "female">("male");
   const [steps, setSteps] = useState<8 | 16 | 32>(32);
-  const { play, stop, status, wav } = useMayekVoice();
+  const { play, stop, status, wav, progress } = useMayekVoice();
+  const [speed,setSpeed] = useState(1);
+  const [savedSpeed,setSavedSpeed] = useState(1);
+  const [elapsed,setElapsed] = useState(0);
+  const player = useRef<HTMLAudioElement>(null);
+  const working = progress.total > progress.done;
+  const percent = progress.total ? Math.floor(100*progress.done/progress.total) : 0;
+  useEffect(() => {
+    if (!working) return;
+    const tick = () => setElapsed((performance.now()-progress.started)/1000);
+    tick();
+    const id = window.setInterval(tick,250);
+    return () => window.clearInterval(id);
+  },[working,progress.started]);
+  function generate() {
+    player.current?.pause();
+    setElapsed(0);
+    setSavedSpeed(speed);
+    void play(text,gender,steps,true,speed);
+  }
   const field = "mt-2 block w-full rounded-xl border bg-background p-3 text-foreground";
   return <AuthedShell>
     <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-8">
@@ -35,13 +54,40 @@ function Studio() {
               <option value={8}>Fast — 8 steps</option>
             </select></label>
           </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label htmlFor="voice-speed">Voice speed</label>
+              <button disabled={!!status} onClick={()=>setSpeed(1)} className="text-sm text-muted-foreground hover:underline">Reset</button>
+              <output htmlFor="voice-speed" className="font-semibold tabular-nums">{speed.toFixed(2)}×</output>
+            </div>
+            <input id="voice-speed" type="range" min="0.75" max="1.5" step="0.05" value={speed}
+              disabled={!!status} onChange={e=>setSpeed(e.target.valueAsNumber)}
+              className="block w-full cursor-pointer accent-emerald-400 disabled:cursor-default" />
+            <div className="flex justify-between text-xs text-muted-foreground"><span>Slower · 0.75×</span><span>Faster · 1.50×</span></div>
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <button className="rounded-xl bg-emerald-300 px-5 py-3 font-semibold text-black disabled:opacity-50"
-              disabled={!!status || !mayek.test(text)} onClick={()=>play(text,gender,steps,true)}>Generate speech</button>
+              disabled={!!status || !mayek.test(text)} onClick={generate}>{working ? "Generating…" : "Generate speech"}</button>
             <button className="rounded-xl border px-5 py-3 disabled:opacity-50" disabled={!status} onClick={stop}>Stop</button>
-            {wav && <a href={wav} download="manipuri.wav" className="underline">Download WAV</a>}
+            <a href={wav || undefined} download={"manipuri-"+savedSpeed.toFixed(2)+"x.wav"} aria-disabled={!wav}
+              className={"rounded-xl border px-4 py-3 font-medium "+(wav ? "border-emerald-400 bg-emerald-400/10 hover:underline" : "pointer-events-none opacity-40")}>Download WAV</a>
           </div>
-          <p role="status" className="text-sm text-muted-foreground">{status || (wav ? "Last recording ready" : "Voice generation is available on Pro and Max.")}</p>
+          {progress.total > 0 && <div className="space-y-2">
+            <div className="flex flex-wrap justify-between gap-2 text-sm tabular-nums">
+              <span role="status">{working ? status : status || "Recording ready"}</span>
+              <span>{percent}% · {(working ? elapsed : progress.seconds).toFixed(1)} s</span>
+            </div>
+            <div role="progressbar" aria-label="Sections generated" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}
+              className="h-2 overflow-hidden rounded-full bg-muted">
+              <div style={{width:percent+"%"}} className="h-full rounded-full bg-emerald-400 transition-all"/>
+            </div>
+            {working && <div className="h-1 animate-pulse rounded-full bg-emerald-400/30 motion-reduce:animate-none" />}
+          </div>}
+          {wav && !status && <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">Last recording · {savedSpeed.toFixed(2)}×</p>
+            <audio ref={player} controls preload="metadata" className="w-full" src={wav} />
+          </div>}
+          {!progress.total && <p className="text-sm text-muted-foreground">Voice generation is available on Pro and Max.</p>}
         </section>
       </div>
     </main>
