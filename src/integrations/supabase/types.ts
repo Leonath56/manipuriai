@@ -534,6 +534,31 @@ export type Database = {
         }
         Relationships: []
       }
+      voice_trial_slots: {
+        Row: {
+          completed: boolean
+          created_at: string
+          reservation: string
+          slot: number
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          completed?: boolean
+          created_at?: string
+          reservation: string
+          slot: number
+          user_id: string
+        }
+        Update: {
+          completed?: boolean
+          created_at?: string
+          reservation?: string
+          slot?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -607,6 +632,10 @@ export type Database = {
           p_user_agent: string
         }
         Returns: string
+      }
+      voice_trial: {
+        Args: { _action: string; _reservation: string; _user_id: string }
+        Returns: number
       }
     }
     Enums: {

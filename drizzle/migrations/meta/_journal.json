@@ -99,6 +99,13 @@
       "when": 1798830132862,
       "tag": "0013_bind_messages_to_own_chats_and_fix_refunds",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798886109780,
+      "tag": "0014_add_voice_trial_slots",
+      "breakpoints": true
     }
   ]
 }
