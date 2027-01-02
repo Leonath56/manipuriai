@@ -564,6 +564,20 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      activate_paid_plan: {
+        Args: {
+          _end: string
+          _expected_end?: string
+          _expected_plan: Database["public"]["Enums"]["subscription_plan"]
+          _order_id: string
+          _payment_id: string
+          _plan: Database["public"]["Enums"]["subscription_plan"]
+          _signature: string
+          _start: string
+          _user_id: string
+        }
+        Returns: string
+      }
       consume_image_credits: {
         Args: {
           _count: number
@@ -613,6 +627,10 @@ export type Database = {
         Args: { _usage_date: string; _user_id: string }
         Returns: number
       }
+      refund_guest_trial: {
+        Args: { p_charged_on: string; p_session_id: string }
+        Returns: undefined
+      }
       refund_image_credits:
         | { Args: { _count: number; _user_id: string }; Returns: number }
         | {
@@ -632,6 +650,19 @@ export type Database = {
           p_user_agent: string
         }
         Returns: string
+      }
+      reserve_guest_trial: {
+        Args: {
+          p_guest_id: string
+          p_ip_hint: string
+          p_limit: number
+          p_name: string
+          p_user_agent: string
+        }
+        Returns: {
+          charged_on: string
+          session_id: string
+        }[]
       }
       voice_trial: {
         Args: { _action: string; _reservation: string; _user_id: string }

@@ -60,13 +60,13 @@ async function reserveGuestMessage(opts: {
   name: string;
   userAgent: string | null;
   ipHint: string | null;
-}): Promise<{ ok: true; sessionId: string } | { ok: false }> {
+}): Promise<{ ok: true; sessionId: string; chargedOn: string } | { ok: false }> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
   // One atomic database step: it serialises reservations per network address,
   // so swapping the trial cookie or firing requests in parallel cannot open a
   // fresh allowance. Requests with no address share a single "unknown" bucket.
-  const { data, error } = await supabaseAdmin.rpc("reserve_guest_message", {
+  const { data, error } = await supabaseAdmin.rpc("reserve_guest_trial", {
     p_guest_id: opts.guestId,
     p_name: opts.name,
     p_user_agent: opts.userAgent ?? "",
@@ -77,7 +77,8 @@ async function reserveGuestMessage(opts: {
     console.error("[guest-chat] trial reservation failed", error.message);
     return { ok: false }; // fail closed
   }
-  return data ? { ok: true, sessionId: data } : { ok: false };
+  const row = data?.[0];
+  return row ? { ok: true, sessionId: row.session_id, chargedOn: row.charged_on } : { ok: false };
 }
 
 /**
@@ -85,12 +86,16 @@ async function reserveGuestMessage(opts: {
  * allowance) when our side or the provider failed, so an outage doesn't spend
  * someone's free trial. Never call it for something a visitor can cause at will,
  * such as cancelling: repeating that would buy unlimited paid model calls.
+ * The refund goes to the day this request was charged, even after midnight.
  */
-async function releaseGuestMessage(sessionId: string) {
+async function releaseGuestMessage(sessionId: string, chargedOn: string) {
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     // One database statement, so refunds arriving together are all applied.
-    const { error } = await supabaseAdmin.rpc("release_guest_message", { p_session_id: sessionId });
+    const { error } = await supabaseAdmin.rpc("refund_guest_trial", {
+      p_session_id: sessionId,
+      p_charged_on: chargedOn,
+    });
     if (error) console.error("[guest-chat] trial refund failed", error.message);
   } catch {
     // Best effort. Over-counting by one is preferable to failing the response.
@@ -180,12 +185,12 @@ export const Route = createFileRoute("/api/public/guest-chat")({
               { status: 429, headers: { "Content-Type": "application/json" } },
             );
           }
-          const sessionId = reservation.sessionId;
+          const { sessionId, chargedOn } = reservation;
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const { data: savedHistory, error: historyError } = await supabaseAdmin.from("guest_messages")
             .select("role, content").eq("guest_session_id", sessionId).order("created_at", { ascending: false }).limit(6);
           if (historyError) {
-            await releaseGuestMessage(sessionId);
+            await releaseGuestMessage(sessionId, chargedOn);
             return Response.json({ error: "Your trial history couldn't load. Please try again." }, { status: 503 });
           }
 
@@ -263,7 +268,7 @@ export const Route = createFileRoute("/api/public/guest-chat")({
                   safeEnqueue(
                     encoder.encode("Manipuri AI couldn't answer just now. Please try again."),
                   );
-                  await releaseGuestMessage(sessionId);
+                  await releaseGuestMessage(sessionId, chargedOn);
                 }
                 safeClose();
                 return;
@@ -275,7 +280,7 @@ export const Route = createFileRoute("/api/public/guest-chat")({
                 safeEnqueue(
                   encoder.encode(detail || "Google Gemini couldn't answer just now. Please try again."),
                 );
-                await releaseGuestMessage(sessionId);
+                await releaseGuestMessage(sessionId, chargedOn);
                 safeClose();
                 return;
               }
@@ -325,7 +330,7 @@ export const Route = createFileRoute("/api/public/guest-chat")({
                   return;
                 }
                 console.error("[guest-chat] stream failed", (err as Error)?.message);
-                if (!assistantAcc) await releaseGuestMessage(sessionId);
+                if (!assistantAcc) await releaseGuestMessage(sessionId, chargedOn);
                 try {
                   controller.error(err);
                 } catch {}

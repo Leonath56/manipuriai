@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { PLAN_LIMITS, computeSubscriptionEnd, type Plan } from "./plans";
+import { PLAN_LIMITS, type Plan } from "./plans";
 import { paymentSettlementAction } from "./payment-settlement";
 
 const CreateOrderInput = z.object({
@@ -92,7 +92,9 @@ export const verifyRazorpayPayment = createServerFn({ method: "POST" })
         .from("payments")
         .update({ status: "signature_failed", razorpay_payment_id: data.razorpay_payment_id, updated_at: new Date().toISOString() })
         .eq("razorpay_order_id", data.razorpay_order_id)
-        .eq("user_id", context.userId);
+        .eq("user_id", context.userId)
+        // A used order stays used: reopening it would let it be activated again.
+        .neq("status", "paid");
       throw new Error("Invalid payment signature");
     }
 
@@ -173,46 +175,17 @@ export const verifyRazorpayPayment = createServerFn({ method: "POST" })
       );
     }
 
-    await supabaseAdmin
-      .from("payments")
-      .update({
-        status: "paid",
-        razorpay_payment_id: data.razorpay_payment_id,
-        razorpay_signature: data.razorpay_signature,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("razorpay_order_id", data.razorpay_order_id)
-      .eq("user_id", context.userId);
-
-    // Upgrade user's plan (service role bypasses the plan self-upgrade guard)
-    // and stamp the subscription window. Same-plan renewal of an active plan
-    // extends from the current end date; a plan CHANGE (e.g. Pro → Max)
-    // replaces the old subscription and starts a fresh one-month window from
-    // this payment — the old plan's remaining days are not carried forward.
-    const now = new Date();
-    const { data: currentProfile } = await supabaseAdmin
-      .from("profiles")
-      .select("plan, subscription_end")
-      .eq("id", context.userId)
-      .maybeSingle();
-
-    const windowEnd = computeSubscriptionEnd({
-      now,
-      currentPlan: currentProfile?.plan as Plan | undefined,
-      currentEnd: currentProfile?.subscription_end,
-      newPlan: plan,
+    // Marks the order paid and grants the plan in one database step, so sending
+    // the same payment again (even at the same moment) never adds another month.
+    // Same-plan renewals extend from the current end; a plan change starts fresh.
+    const { activatePaidPlan } = await import("./payment-activation.server");
+    const activePlan = await activatePaidPlan(supabaseAdmin, {
+      userId: context.userId,
+      orderId: data.razorpay_order_id,
+      paymentId: data.razorpay_payment_id,
+      signature: data.razorpay_signature,
+      plan,
     });
 
-    await supabaseAdmin
-      .from("profiles")
-      .update({
-        plan,
-        subscription_start: now.toISOString(),
-        subscription_end: windowEnd.toISOString(),
-        subscription_status: "active",
-      })
-      .eq("id", context.userId);
-
-
-    return { ok: true, plan };
+    return { ok: true, plan: activePlan };
   });

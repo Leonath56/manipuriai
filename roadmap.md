@@ -39,3 +39,9 @@
 - [x] Image refunds apply only to the billing period charged.
 - [x] Trial refunds return the shared daily allowance; cancelled trial messages count.
 - [x] Trial visitors' network addresses are readable by the server only.
+
+# Selected security fixes (Jan 2, second batch)
+- [x] Corrections start as pending and only reference the sender's own chats and messages.
+- [x] Trial refunds go to the day the request was charged.
+- [x] One payment activates or extends a plan once, even when verified simultaneously.
+- [x] Free trial without sign-in kept as an intentional, capped feature.
