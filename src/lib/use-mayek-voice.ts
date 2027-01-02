@@ -49,7 +49,7 @@ export function useMayekVoice(onUpgradeRequired?: () => void) {
         const result = await request({ data: { text: part, gender, steps } });
         if (active.current !== ctx) return;
         if (result.fallback && result.reason === "free_plan") {
-          if (!onUpgradeRequired) throw new Error("Manipuri voice requires Pro or Max.");
+          if (!onUpgradeRequired) throw new Error("Manipuri voice requires a Pro or Max plan.");
           stop();
           onUpgradeRequired();
           return;
