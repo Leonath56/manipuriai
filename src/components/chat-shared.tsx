@@ -1,4 +1,4 @@
-import { VoiceBadge } from "@/components/VoiceIntro";
+import { VoiceIcon } from "@/components/VoiceIntro";
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,6 @@ import {
   ImagePlus,
   X,
   AudioLines,
-  Volume2,
   Languages,
   Mic,
   Wand2,
@@ -537,12 +536,12 @@ export function Composer({
                 variant="ghost"
                 size="icon"
                 onClick={() => navigate({ to: "/read-aloud" })}
-                aria-label="Read aloud"
-                title="Read aloud"
-                className="relative h-9 w-9 shrink-0 rounded-full bg-emerald-400/15 text-foreground hover:bg-emerald-400/25"
+                aria-label="Voice generation"
+                title="Voice generation"
+                className="h-9 w-9 shrink-0 flex-col gap-0.5 rounded-lg text-gold hover:bg-accent hover:text-gold"
               >
-                <VoiceBadge compact />
-                <Volume2 className="mt-1 h-[18px] w-[18px]" />
+                <VoiceIcon className="size-4" />
+                <span aria-hidden="true" className="text-[8px] font-bold uppercase leading-[10px] tracking-wider">New</span>
               </Button>
               <Button
                 type="button"

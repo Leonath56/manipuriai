@@ -1,41 +1,37 @@
 import { Link } from "@tanstack/react-router";
-import { AudioLines, ArrowRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
-export function VoiceBadge({ compact = false }: { compact?: boolean }) {
+export function VoiceIcon({ className }: { className?: string }) {
   return (
-    <span aria-hidden={compact || undefined} className={
-      "pointer-events-none shrink-0 rounded-full bg-emerald-300 font-bold uppercase leading-none text-emerald-950 " +
-      (compact
-        ? "absolute -top-1.5 left-1/2 -translate-x-1/2 px-1 py-0.5 text-[9px]"
-        : "px-2 py-1 text-[10px] tracking-wider")
-    }>New</span>
+    <svg aria-hidden="true" className={className} width="24" height="24" viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="8" cy="7.5" r="4" />
+      <path d="M1.5 21v-1a6.5 5.5 0 0 1 13 0v1" />
+      <path d="M15.5 6a5 5 0 0 1 0 7M19 3a9.5 9.5 0 0 1 0 13" />
+    </svg>
+  );
+}
+
+export function VoiceBadge() {
+  return (
+    <span className="shrink-0 rounded-full bg-gold/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-3 tracking-wide text-gold">
+      New
+    </span>
   );
 }
 
 export function VoiceIntro({ signedIn = false }: { signedIn?: boolean }) {
-  const style = "group mx-auto mt-5 flex w-full max-w-xl items-center gap-3 rounded-2xl border border-emerald-400/30 bg-emerald-400/5 p-3 text-left transition-colors hover:border-emerald-400/70 hover:bg-emerald-400/10 focus-visible:outline-2 focus-visible:outline-emerald-400 sm:p-4";
+  const style = "group mx-auto mt-5 flex w-fit max-w-full items-center gap-2.5 rounded-2xl border border-gold/20 bg-gold/5 px-3 py-2.5 text-left transition-colors hover:border-gold/50 hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold sm:gap-3 sm:px-4";
   const body = (
     <>
-      <span className="hidden size-11 shrink-0 items-center justify-center rounded-full bg-emerald-300 text-emerald-950 sm:flex">
-        <AudioLines aria-hidden="true" className="size-6" />
+      <VoiceIcon className="size-7 shrink-0 text-gold" />
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold leading-5 text-foreground sm:text-base">Natural Meiteilon voice</span>
+        <span className="block text-xs leading-5 text-muted-foreground">Downloadable audio · Pro &amp; Max</span>
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-2 font-semibold text-foreground">
-          <VoiceBadge /> Manipuri voice generation
-        </span>
-        <span className="mt-1 block text-sm leading-5 text-muted-foreground">
-          {signedIn
-            ? "Tap the speaker to hear replies, or turn Meitei Mayek text into audio in TTS Studio."
-            : "Hear chat replies in Manipuri. In TTS Studio, turn Meitei Mayek text into speech, choose a voice, adjust the speed and download the audio."}
-        </span>
-        <span className="mt-2 flex flex-wrap items-center gap-x-2 text-xs">
-          <span className="inline-flex items-center gap-1 font-semibold text-foreground group-hover:underline">
-            {signedIn ? "Open TTS Studio" : "Sign in to TTS Studio"}
-            <ArrowRight aria-hidden="true" className="size-3.5" />
-          </span>
-          <span className="text-muted-foreground">Pro &amp; Max</span>
-        </span>
-      </span>
+      <VoiceBadge />
+      <ChevronRight aria-hidden="true" className="hidden size-4 shrink-0 text-gold sm:block" />
+      <span className="sr-only">{signedIn ? "Open TTS Studio" : "Sign in to TTS Studio"}</span>
     </>
   );
   return signedIn

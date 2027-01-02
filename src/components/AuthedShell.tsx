@@ -1,4 +1,4 @@
-import { VoiceBadge } from "@/components/VoiceIntro";
+import { VoiceBadge, VoiceIcon } from "@/components/VoiceIntro";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -40,7 +40,6 @@ import {
   Shield,
   ImageIcon,
   Sparkles,
-  AudioLines,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -277,8 +276,8 @@ export function ChatSidebar({
           </Button>
         </Link>
         <Link to="/read-aloud" onClick={onClose} className="block">
-          <Button variant="outline" className="w-full justify-start gap-2.5 border-emerald-400/35 bg-emerald-400/10 text-sidebar-foreground hover:bg-emerald-400/20">
-            <AudioLines className="size-4 text-emerald-700 dark:text-emerald-300" />
+          <Button variant="outline" className={navItem}>
+            <VoiceIcon className="size-4 text-gold" />
             <span className="mr-auto">Voice generation</span>
             <VoiceBadge />
           </Button>
