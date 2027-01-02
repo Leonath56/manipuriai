@@ -1,3 +1,4 @@
+import { VoiceBadge } from "@/components/VoiceIntro";
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -538,9 +539,10 @@ export function Composer({
                 onClick={() => navigate({ to: "/read-aloud" })}
                 aria-label="Read aloud"
                 title="Read aloud"
-                className="h-9 w-9 shrink-0 rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="relative h-9 w-9 shrink-0 rounded-full bg-emerald-400/15 text-foreground hover:bg-emerald-400/25"
               >
-                <Volume2 className="h-[18px] w-[18px]" />
+                <VoiceBadge compact />
+                <Volume2 className="mt-1 h-[18px] w-[18px]" />
               </Button>
               <Button
                 type="button"

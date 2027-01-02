@@ -1,3 +1,4 @@
+import { VoiceIntro } from "@/components/VoiceIntro";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
@@ -123,7 +124,9 @@ function Landing() {
               Manipuri AI reads what you write in Meiteilon, English, or <span className="text-foreground/90 font-medium">Mix Manipuri & English</span> and replies fluently with native cultural nuance.
             </p>
 
-            <div className="mt-9 flex flex-col items-center gap-6">
+            <VoiceIntro />
+
+            <div className="mt-6 flex flex-col items-center gap-6">
               <div className="flex flex-col sm:flex-row items-center gap-4">
                 <Link to="/try" aria-label="Start chatting now" className="group">
                   <button className="cta-mega inline-flex items-center gap-3 rounded-full px-8 py-4 text-base font-semibold md:px-10 md:py-5 md:text-lg w-[220px] justify-center h-[60px] md:h-[72px]">

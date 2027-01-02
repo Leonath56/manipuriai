@@ -1,3 +1,4 @@
+import { VoiceIntro } from "@/components/VoiceIntro";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState, useRef, useEffect, type CSSProperties } from "react";
 import { streamChat } from "@/lib/chat-stream";
@@ -331,6 +332,7 @@ function NewChat() {
                   Write in Manipuri, Meitei Mayek or English. Attach a photo of homework, a document
                   or a screenshot and I'll answer from it.
                 </p>
+                <VoiceIntro signedIn />
               </div>
 
               {/*

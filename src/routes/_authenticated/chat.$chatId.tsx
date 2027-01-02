@@ -1,3 +1,4 @@
+import { VoiceBadge } from "@/components/VoiceIntro";
 import { romanSpeech } from "@/lib/roman-speech";
 import { mayek, useMayekVoice } from "@/lib/use-mayek-voice";
 import { Suspense, useState, useRef, useEffect, useMemo, useCallback, memo, type CSSProperties } from "react";
@@ -1059,7 +1060,7 @@ const MessageRow = memo(function MessageRow({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className={actionBtn}
+                    className="relative h-9 w-9 rounded-lg bg-emerald-400/15 text-foreground hover:bg-emerald-400/25 md:h-8 md:w-8"
                     onClick={speak}
                     disabled={ttsState === "loading"}
                     aria-label={nativeVoice.status || ttsState === "playing" ? "Stop reading aloud" : "Read aloud in Manipuri"}
@@ -1070,7 +1071,10 @@ const MessageRow = memo(function MessageRow({
                     ) : nativeVoice.status || ttsState === "playing" ? (
                       <Square className="h-3.5 w-3.5 fill-current" />
                     ) : (
-                      <Volume2 className="h-3.5 w-3.5" />
+                      <>
+                        <VoiceBadge compact />
+                        <Volume2 className="mt-1 size-4" />
+                      </>
                     )}
                   </Button>
                   <Button
