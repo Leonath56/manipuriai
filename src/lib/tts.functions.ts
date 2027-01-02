@@ -3,17 +3,31 @@ import { z } from "zod";
 import { hasPaidVoice } from "./security-policy";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
+export const getVoiceAllowance = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data, error } = await supabaseAdmin.rpc("get_effective_plan", { _user_id: context.userId });
+    const plan = (Array.isArray(data) ? data[0] : data)?.plan;
+    if (error || !plan) throw new Error("Could not verify your plan.");
+    if (hasPaidVoice(plan)) return { remaining: null };
+    if (plan !== "free") throw new Error("Unknown plan.");
+    const { availableTrials } = await import("./voice-trial.server");
+    return { remaining: await availableTrials(context.userId) };
+  });
+
 export const synthesizeSpeech = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data) =>
     z.object({
+      studioTrial: z.boolean().optional(),
       text: z.string().min(1).max(4000),
       steps: z.union([z.literal(8), z.literal(16), z.literal(32)]).optional(),
       gender: z.enum(["male", "female"]).optional(),
     }).parse(data)
   )
   .handler(async ({ data, context }) => {
-    // Paid-only: TTS is Pro/Max. Free plan falls back to browser speechSynthesis.
+    // Only a short Studio request may use a Free slot. Chat retains its existing fallback.
     // The effective plan downgrades an expired subscription, so paid voice
     // stops when the subscription does. Lookup failures never grant access.
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -23,7 +37,9 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
     if (data.steps && (planError || !row?.plan)) {
       throw new Error("Could not verify your plan. Please try again.");
     }
-    if (!hasPaidVoice(row?.plan)) {
+    const isTrial = !planError && row?.plan === "free" && data.studioTrial === true &&
+      !!data.steps && /[ꯀ-ꯚꫠ-ꫪ]/u.test(data.text);
+    if (!hasPaidVoice(row?.plan) && !isTrial) {
       return { audio: null, mime: null, fallback: true as const, reason: "free_plan" };
     }
 
@@ -31,14 +47,23 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
       const url = process.env.MEITEILON_TTS_URL;
       const token = process.env.MEITEILON_TTS_TOKEN;
       if (!url?.startsWith("https://") || !token) throw new Error("Manipuri voice server is not configured.");
-      const response = await fetch(url, {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(90000),
-        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-        body: JSON.stringify({ text: data.text, speaker: data.gender === "female" ? "F" : "M", steps: data.steps ?? 32 }),
-      });
-      if (!response.ok || !response.headers.get("content-type")?.startsWith("audio/wav"))
-        throw new Error("Manipuri voice server unavailable. Try again.");
-      return { audio: Buffer.from(await response.arrayBuffer()).toString("base64"), mime: "audio/wav", fallback: false as const };
+      const synthesize = async () => {
+        const response = await fetch(url, {
+          method: "POST", redirect: "error", signal: AbortSignal.timeout(90000),
+          headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+          body: JSON.stringify({ text: data.text, speaker: data.gender === "female" ? "F" : "M", steps: data.steps ?? 32 }),
+        });
+        if (!response.ok || !response.headers.get("content-type")?.startsWith("audio/wav"))
+          throw new Error("Manipuri voice server unavailable. Try again.");
+        return Buffer.from(await response.arrayBuffer());
+      };
+      if (isTrial) {
+        const { generateTrial } = await import("./voice-trial.server");
+        const result = await generateTrial(context.userId, data.text, synthesize);
+        if (!result) return { audio: null, mime: null, fallback: true as const, reason: "free_plan" };
+        return { ...result, mime: "audio/wav", fallback: false as const };
+      }
+      return { audio: (await synthesize()).toString("base64"), mime: "audio/wav", fallback: false as const };
     }
 
     const apiKey = process.env.LOVABLE_API_KEY;

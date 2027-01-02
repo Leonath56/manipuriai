@@ -10,6 +10,7 @@ export const PLAN_LIMITS: Record<Plan, { dailyMessages: number; label: string; p
     features: [
       "8 AI messages per day",
       "Bilingual Manipuri & English",
+      "2 free voice generations total (20 characters each)",
       "Basic chat history",
       "Markdown & code blocks",
     ],

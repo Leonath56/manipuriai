@@ -25,14 +25,15 @@ export function useMayekVoice(onUpgradeRequired?: () => void) {
   }
   useEffect(() => () => { if (active.current) stop(); }, []);
 
-  async function play(text: string, gender: "male" | "female" = "male", steps: 8 | 16 | 32 = 32, download = false, speed = 1) {
-    const chunks = text.replace(/```[\s\S]*?```/g, "").replace(/[*_#`>]/g, "")
+  async function play(text: string, gender: "male" | "female" = "male", steps: 8 | 16 | 32 = 32, download = false, speed = 1, studioTrial = false) {
+    // A whole trial script is one request, even with punctuation or several sentences.
+    const chunks = studioTrial ? [text] : text.replace(/```[\s\S]*?```/g, "").replace(/[*_#`>]/g, "")
       .split(/(?<=[꯫।.!?])|[\r\n]+/u)
       .flatMap(line => line.trim().match(/.{1,140}(?:\s|$)|.{1,140}/gu) ?? [])
       .filter(part => mayek.test(part));
     if (!chunks.length) return void toast.error("Enter text in Meitei Mayek.");
     cancelPrevious?.();
-    setWav("");
+    if (!studioTrial) setWav("");
     const started = performance.now();
     if (download) setProgress({done:0,total:chunks.length,started,seconds:0});
     const ctx = new AudioContext();
@@ -46,7 +47,7 @@ export function useMayekVoice(onUpgradeRequired?: () => void) {
       for (const [i, part] of chunks.entries()) {
         if (active.current !== ctx) return;
         setStatus("Generating " + (i+1) + " of " + chunks.length);
-        const result = await request({ data: { text: part, gender, steps } });
+        const result = await request({ data: { text: part, gender, steps, studioTrial } });
         if (active.current !== ctx) return;
         if (result.fallback && result.reason === "free_plan") {
           if (!onUpgradeRequired) throw new Error("Manipuri voice requires a Pro or Max plan.");
@@ -74,6 +75,7 @@ export function useMayekVoice(onUpgradeRequired?: () => void) {
         source.start(next);
         next += buffer.duration + 0.12;
       }
+      return true;
     } catch (error) {
       if (active.current !== ctx) return;
       stop();

@@ -1,8 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { getVoiceAllowance } from "@/lib/tts.functions";
+import { FREE_VOICE_CHARACTERS, voiceLength } from "@/lib/voice-trial";
 import { Lock, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { AuthedShell } from "@/components/AuthedShell";
 import { useMayekVoice, mayek } from "@/lib/use-mayek-voice";
 
@@ -23,6 +26,36 @@ function Studio() {
   const [gender, setGender] = useState<"male" | "female">("male");
   const [steps, setSteps] = useState<8 | 16 | 32>(32);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const checkAllowance = useServerFn(getVoiceAllowance);
+  // undefined while checking, null for paid plans, a count for Free.
+  const [remaining, setRemaining] = useState<number | null>();
+  const [checkFailed, setCheckFailed] = useState(false);
+  const revision = useRef(0);
+  const refresh = useCallback(async () => {
+    const id = ++revision.current;
+    setCheckFailed(false);
+    try {
+      const result = await checkAllowance();
+      if (revision.current === id) setRemaining(result.remaining);
+    } catch {
+      if (revision.current === id) {
+        setRemaining(undefined);
+        setCheckFailed(true);
+      }
+    }
+  }, [checkAllowance]);
+  useEffect(() => {
+    void refresh();
+    const onFocus = () => { void refresh(); };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      revision.current++;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refresh]);
+  const free = typeof remaining === "number";
+  const count = voiceLength(text);
+  const overLimit = free && remaining > 0 && count > FREE_VOICE_CHARACTERS;
   const { play, stop, status, wav, progress } = useMayekVoice(() => setUpgradeOpen(true));
   const [speed,setSpeed] = useState(1);
   const [savedSpeed,setSavedSpeed] = useState(1);
@@ -38,10 +71,18 @@ function Studio() {
     return () => window.clearInterval(id);
   },[working,progress.started]);
   function generate() {
+    if (remaining === undefined || overLimit) return;
+    if (remaining === 0) {
+      setUpgradeOpen(true);
+      return;
+    }
     player.current?.pause();
     setElapsed(0);
-    setSavedSpeed(speed);
-    void play(text,gender,steps,true,speed);
+    void play(text, gender, steps, true, speed, free).then((created) => {
+      if (created) setSavedSpeed(speed);
+    }).finally(() => {
+      if (free) void refresh();
+    });
   }
   const field = "mt-2 block w-full rounded-xl border bg-background p-3 text-foreground";
   return <AuthedShell>
@@ -57,9 +98,23 @@ function Studio() {
                 <option value="male">Male</option><option value="female">Female</option>
               </select>
             </div>
-            <textarea id="studio-script" className={field+" h-28 text-lg leading-relaxed sm:min-h-64 sm:text-xl sm:leading-loose"} maxLength={12000}
+            <textarea id="studio-script" aria-invalid={overLimit} aria-describedby={free ? "trial-count" : undefined} className={field+" h-28 text-lg leading-relaxed sm:min-h-64 sm:text-xl sm:leading-loose"} maxLength={12000}
               value={text} onChange={e=>example === null ? setDraft(e.target.value) : setExample(e.target.value)} disabled={!!status}
               placeholder="Type a script or choose an example below…" />
+            {free && (
+              <div id="trial-count" role="status" className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 text-xs">
+                <span className="text-gold">{remaining} of 2 free uses left · No reset</span>
+                {remaining > 0 && <span className={overLimit ? "text-red-400" : "text-muted-foreground"}>
+                  {count}/{FREE_VOICE_CHARACTERS} characters
+                </span>}
+                {overLimit && <span className="w-full text-red-400">Shorten your script to 20 characters or fewer.</span>}
+              </div>
+            )}
+            {checkFailed && (
+              <p role="alert" className="mt-2 text-sm">Couldn’t check your plan.{" "}
+                <button className="underline" onClick={() => void refresh()}>Try again</button>
+              </p>
+            )}
           </div>
           <fieldset disabled={!!status} className="min-w-0 space-y-2">
             <legend className="sr-only">Try an example</legend>
@@ -104,7 +159,7 @@ function Studio() {
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <button className="rounded-xl bg-emerald-300 px-5 py-3 font-semibold text-black disabled:opacity-50"
-              disabled={!!status || !mayek.test(text)} onClick={generate}>{working ? "Generating…" : "Generate speech"}</button>
+              disabled={!!status || remaining === undefined || overLimit || (remaining !== 0 && !mayek.test(text))} onClick={generate}>{working ? "Generating…" : "Generate speech"}</button>
             <button className="rounded-xl border px-5 py-3 disabled:opacity-50" disabled={!status} onClick={stop}>Stop</button>
             <a href={wav || undefined} download={"manipuri-"+savedSpeed.toFixed(2)+"x.wav"} aria-disabled={!wav}
               className={"rounded-xl border px-4 py-3 font-medium "+(wav ? "border-emerald-400 bg-emerald-400/10 hover:underline" : "pointer-events-none opacity-40")}>Download WAV</a>
@@ -124,7 +179,9 @@ function Studio() {
             <p className="text-sm text-muted-foreground">Last recording · {savedSpeed.toFixed(2)}×</p>
             <audio ref={player} controls preload="metadata" className="w-full" src={wav} />
           </div>}
-          {!progress.total && <p className="text-sm text-muted-foreground">Voice generation is available on Pro and Max.</p>}
+          {free && <Link to="/plans" className="block text-sm text-muted-foreground underline underline-offset-4">
+            Upgrade to Pro or Max for longer scripts
+          </Link>}
         </section>
       </div>
     </main>
@@ -135,7 +192,7 @@ function Studio() {
         </div>
         <DialogTitle className="mb-2 font-display text-2xl font-bold">Unlock voice generation</DialogTitle>
         <DialogDescription className="mb-6 text-sm text-white/70">
-          Upgrade to Pro or Max to generate natural Meiteilon speech and download the audio.
+          Your two free generations are used up. Upgrade to Pro or Max to generate more audio.
         </DialogDescription>
         <Button asChild className="h-11 w-full gap-2">
           <Link to="/plans"><Sparkles aria-hidden="true" className="size-4" /> Upgrade to Pro</Link>
