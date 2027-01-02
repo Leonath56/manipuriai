@@ -1,8 +1,17 @@
+// Avoid building a temporary array of one-character strings for each recording.
+export function decodeVoice(encoded: string) {
+  const raw = atob(encoded);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
 // The hybrid worker sends mono 16-bit PCM with a canonical 44-byte WAV header.
 export function voiceChunk(bytes: Uint8Array, speed: number) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   if (bytes.length < 46 || bytes.length % 2 || view.getUint32(0) !== 0x52494646 ||
-      view.getUint32(36) !== 0x64617461 || view.getUint16(20,true) !== 1 ||
+      view.getUint32(8) !== 0x57415645 || view.getUint32(36) !== 0x64617461 ||
+      view.getUint32(40, true) !== bytes.length - 44 || view.getUint16(20,true) !== 1 ||
       view.getUint16(22,true) !== 1 || view.getUint16(34,true) !== 16)
     throw new Error("Unexpected audio format");
   const rate = view.getUint32(24,true);
@@ -48,12 +57,14 @@ export function voiceChunk(bytes: Uint8Array, speed: number) {
 }
 
 export function recording(parts: Uint8Array[]) {
-  const header = parts[0].slice(0,44);
+  if (!parts.length) throw new Error("No audio to download");
+  if (parts.length === 1) return new Blob([parts[0] as BlobPart], {type:"audio/wav"});
+  const header = new Uint8Array(parts[0].subarray(0,44));
   const view = new DataView(header.buffer);
   const gap = new Uint8Array(Math.round(view.getUint32(24,true)*.12)*2);
-  const chunks = parts.flatMap((part,i) => i ? [gap,part.slice(44)] : [part.slice(44)]);
+  const chunks = parts.flatMap((part,i) => i ? [gap,part.subarray(44)] : [part.subarray(44)]);
   const size = chunks.reduce((total,chunk)=>total+chunk.length,0);
   view.setUint32(4,size+36,true);
   view.setUint32(40,size,true);
-  return new Blob([header,...chunks],{type:"audio/wav"});
+  return new Blob([header,...chunks] as BlobPart[],{type:"audio/wav"});
 }

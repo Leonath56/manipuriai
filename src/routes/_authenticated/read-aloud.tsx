@@ -54,11 +54,17 @@ function Studio() {
     };
   }, [refresh]);
   const free = typeof remaining === "number";
-  const count = voiceLength(text);
+  const count = free ? voiceLength(text) : 0;
   const overLimit = free && remaining > 0 && count > FREE_VOICE_CHARACTERS;
-  const { play, stop, status, wav, progress } = useMayekVoice(() => setUpgradeOpen(true));
+  const { play, stop, status, wav, savedSpeed, progress } = useMayekVoice(
+    () => { setUpgradeOpen(true); void refresh(); },
+    (value) => {
+      revision.current++;
+      setCheckFailed(false);
+      setRemaining(value);
+    }
+  );
   const [speed,setSpeed] = useState(1);
-  const [savedSpeed,setSavedSpeed] = useState(1);
   const [elapsed,setElapsed] = useState(0);
   const player = useRef<HTMLAudioElement>(null);
   const working = progress.total > progress.done;
@@ -78,11 +84,7 @@ function Studio() {
     }
     player.current?.pause();
     setElapsed(0);
-    void play(text, gender, steps, true, speed, free).then((created) => {
-      if (created) setSavedSpeed(speed);
-    }).finally(() => {
-      if (free) void refresh();
-    });
+    void play(text, gender, steps, true, speed, free);
   }
   const field = "mt-2 block w-full rounded-xl border bg-background p-3 text-foreground";
   return <AuthedShell>
@@ -161,8 +163,8 @@ function Studio() {
             <button className="rounded-xl bg-emerald-300 px-5 py-3 font-semibold text-black disabled:opacity-50"
               disabled={!!status || remaining === undefined || overLimit || (remaining !== 0 && !mayek.test(text))} onClick={generate}>{working ? "Generating…" : "Generate speech"}</button>
             <button className="rounded-xl border px-5 py-3 disabled:opacity-50" disabled={!status} onClick={stop}>Stop</button>
-            <a href={wav || undefined} download={"manipuri-"+savedSpeed.toFixed(2)+"x.wav"} aria-disabled={!wav}
-              className={"inline-flex items-center gap-2 rounded-xl border px-4 py-3 font-medium "+(wav ? "border-emerald-400 bg-emerald-400/10 hover:underline" : "pointer-events-none opacity-40")}>
+            <a href={working ? undefined : wav || undefined} download={"manipuri-"+savedSpeed.toFixed(2)+"x.wav"} aria-disabled={working || !wav}
+              className={"inline-flex items-center gap-2 rounded-xl border px-4 py-3 font-medium "+(wav && !working ? "border-emerald-400 bg-emerald-400/10 hover:underline" : "pointer-events-none opacity-40")}>
               <Download aria-hidden="true" className="size-4 shrink-0" />
               Download Audio
             </a>
