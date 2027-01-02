@@ -33,7 +33,7 @@ export const Route = createFileRoute("/_authenticated/chat/")({
 function NewChat() {
   const [input, setInput] = useState("");
   const [images, setImages] = useState<string[]>([]);
-  const [lang, setLang] = useState<"auto" | "mni" | "mni-mtei" | "en">(() => getUserPrefs()?.lang ?? "auto");
+  const [lang, setLang] = useState<"auto" | "mni" | "mni-mtei" | "en">(() => getUserPrefs()?.lang ?? "mni");
   const [mode, setMode] = useState<"instant" | "think">(() => getUserPrefs()?.mode ?? "instant");
   const [sending, setSending] = useState(false);
   /** Set when a send failed outright, so the message can be retried or edited. */

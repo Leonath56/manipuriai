@@ -22,7 +22,7 @@ import {
 const BodySchema = z.object({
   chatId: z.string().uuid().nullable(),
   message: z.string().trim().max(8000),
-  language: z.enum(["auto", "mni", "mni-mtei", "en"]).default("auto"),
+  language: z.enum(["auto", "mni", "mni-mtei", "en"]).default("mni"),
   mode: z.enum(["instant", "think"]).default("instant"),
   images: z.array(z.string()).max(4).optional().default([]),
   source: z.enum(["chat", "voice"]).optional().default("chat"),

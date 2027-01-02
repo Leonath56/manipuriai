@@ -21,6 +21,8 @@ type UserPrefs = {
   lang: "auto" | "mni" | "mni-mtei" | "en";
   mode: "instant" | "think";
   theme?: string;
+  // Version 1 switches the original automatically persisted Auto default to Latin.
+  replyLanguageVersion?: 1;
 };
 
 /**
@@ -86,7 +88,13 @@ export function setCachedResponse(prompt: string, response: string): void {
 export function getUserPrefs(): UserPrefs | null {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const prefs = JSON.parse(raw) as UserPrefs | null;
+    if (!prefs) return null;
+    if (prefs.replyLanguageVersion !== 1 && prefs.lang === "auto") {
+      return { ...prefs, lang: "mni", replyLanguageVersion: 1 };
+    }
+    return prefs;
   } catch (e) {
     return null;
   }
@@ -97,8 +105,8 @@ export function getUserPrefs(): UserPrefs | null {
  */
 export function setUserPrefs(prefs: Partial<UserPrefs>): void {
   try {
-    const existing = getUserPrefs() || { lang: "auto", mode: "instant" };
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...existing, ...prefs }));
+    const existing = getUserPrefs() || { lang: "mni", mode: "instant" };
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...existing, ...prefs, replyLanguageVersion: 1 }));
   } catch (e) {
     console.error("Prefs write failed", e);
   }

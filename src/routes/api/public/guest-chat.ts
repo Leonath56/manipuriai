@@ -39,7 +39,7 @@ const BodySchema = z.object({
     .transform(foldControlChars)
     .refine((s) => s.length > 0, "Name required"),
   message: z.string().trim().min(1).max(2000),
-  language: z.enum(["auto", "mni", "mni-mtei", "en"]).default("auto"),
+  language: z.enum(["auto", "mni", "mni-mtei", "en"]).default("mni"),
   mode: z.enum(["instant", "think"]).default("instant"),
   // Shape is checked by validateImageInputs below, which enforces the data-URL
   // scheme, the mime allowlist and the byte caps that Zod can't express cheaply.

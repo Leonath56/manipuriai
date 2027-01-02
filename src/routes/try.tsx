@@ -126,7 +126,7 @@ function TryPage() {
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(() => hasPersistedSession());
-  const [lang, setLang] = useState<Language>("auto");
+  const [lang, setLang] = useState<Language>("mni");
   const [mode, setMode] = useState<Mode>("instant");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarState, setSidebarState] = useState<"open" | "closed">("open");

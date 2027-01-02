@@ -10,7 +10,7 @@ import { resolveTextReplyLanguage, textLanguageContract } from "./reply-language
 const SendMessageInput = z.object({
   chatId: z.string().uuid().nullable(),
   message: z.string().trim().min(1).max(8000),
-  language: z.enum(["auto", "mni", "en"]).default("auto"),
+  language: z.enum(["auto", "mni", "en"]).default("mni"),
   mode: z.enum(["instant", "think"]).default("instant"),
 });
 

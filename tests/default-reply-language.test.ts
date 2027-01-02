@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {getUserPrefs,setUserPrefs} from "../src/lib/chat-cache.ts";
+import {resolveTextReplyLanguage,textLanguageContract} from "../src/lib/reply-language.ts";
+const map = new Map<string, string>();
+Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => map.set(k,v), removeItem: (k: string) => map.delete(k) } });
+let key="manipuri_user_prefs";
+test("new preference defaults to Latin",()=>{map.clear();setUserPrefs({mode:"think"});assert.equal(getUserPrefs().lang,"mni");});
+test("migrate old Auto but keep mode and theme",()=>{map.set(key,JSON.stringify({lang:"auto",mode:"think",theme:"dark"}));assert.deepEqual(getUserPrefs(),{lang:"mni",mode:"think",theme:"dark",replyLanguageVersion:1});});
+test("retain explicit old script choices",()=>{for(let lang of ["en","mni-mtei","mni"]){map.set(key,JSON.stringify({lang,mode:"instant"}));assert.equal(getUserPrefs().lang,lang)}});
+test("Auto can be chosen again after migration",()=>{map.set(key,JSON.stringify({lang:"auto",mode:"instant"}));setUserPrefs({lang:"auto"});assert.equal(getUserPrefs().lang,"auto");assert.equal(resolveTextReplyLanguage("auto","What is torque?"),"en");});
+test("default contract uses Latin regardless of input script",()=>{for(let q of ["What is torque?","ꯈꯨꯔꯨꯝꯖꯔꯤ","Nang nungairibra?"]){assert.equal(resolveTextReplyLanguage("mni",q),"mni");assert.match(textLanguageContract("mni"),/Latin letters/)}});
