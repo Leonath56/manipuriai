@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useRef } from "react";
-import { getDraft, setDraft } from "@/lib/chat-cache";
+import { getDraft, getDraftEpoch, setDraft } from "@/lib/chat-cache";
 
 /** Key for the /chat landing route, which has no chat id yet. */
 export const NEW_CHAT_DRAFT_KEY = "new";
@@ -19,22 +19,37 @@ export const NEW_CHAT_DRAFT_KEY = "new";
 const SAVE_DEBOUNCE_MS = 400;
 
 export function useDraft(key: string, text: string, restore: (text: string) => void) {
-  const restoredFor = useRef<string | null>(null);
   const restoreRef = useRef(restore);
   restoreRef.current = restore;
+  const pending = useRef<(() => void) | null>(null);
+  const first = useRef(true);
+  const epoch = useRef(getDraftEpoch());
 
-  // Restore once per key. Declared before the save effect so it wins the first
-  // pass and the save below can't overwrite a draft with the empty initial state.
   useEffect(() => {
-    if (restoredFor.current === key) return;
-    restoredFor.current = key;
-    const saved = getDraft(key);
-    if (saved) restoreRef.current(saved);
+    first.current = true;
+    epoch.current = getDraftEpoch();
+    restoreRef.current(getDraft(key));
+    const flush = () => pending.current?.();
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
   }, [key]);
 
   useEffect(() => {
-    if (restoredFor.current !== key) return;
-    const id = setTimeout(() => setDraft(key, text), SAVE_DEBOUNCE_MS);
+    // The first render still contains the pre-restore text.
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const save = () => {
+      if (pending.current !== save) return;
+      pending.current = null;
+      if (epoch.current === getDraftEpoch()) setDraft(key, text);
+    };
+    pending.current = save;
+    const id = setTimeout(save, SAVE_DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [key, text]);
 }

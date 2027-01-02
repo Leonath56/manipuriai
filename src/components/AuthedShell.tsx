@@ -1,6 +1,6 @@
 import { VoiceBadge, VoiceIcon } from "@/components/VoiceIntro";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -85,14 +85,8 @@ export function ChatSidebar({
     purgeLegacyResponseCache();
   }, []);
 
-  /*
-   * ⌘/Ctrl+K arrives as a bumped counter from the shell rather than a ref handed
-   * upward, because two of these sidebars exist (desktop column and mobile
-   * drawer) and a shared ref would leave whichever mounted last owning the
-   * focus. Comparing against the token seen on mount means mounting alone never
-   * steals focus — which matters on the drawer, where an unexpected focus pops
-   * the on-screen keyboard.
-   */
+  // Only focus on a new keyboard shortcut. Mounting the mobile drawer
+  // must not open the on-screen keyboard.
   const searchRef = useRef<HTMLInputElement>(null);
   const seenFocusToken = useRef(focusSearchToken ?? 0);
   useEffect(() => {
@@ -171,7 +165,15 @@ export function ChatSidebar({
   });
 
   const q = search.trim().toLowerCase();
-  const filtered = (chatsQ.data ?? []).filter((c) => c.title.toLowerCase().includes(q));
+  const { pinned, recent } = useMemo(() => {
+    const pinned: ChatRow[] = [];
+    const recent: ChatRow[] = [];
+    for (const chat of chatsQ.data ?? []) {
+      if (q && !(chat.title ?? "").toLowerCase().includes(q)) continue;
+      (chat.pinned ? pinned : recent).push(chat);
+    }
+    return { pinned, recent };
+  }, [chatsQ.data, q]);
 
   /*
    * Export builds the file in the browser from the chat's own rows, read through
@@ -324,7 +326,7 @@ export function ChatSidebar({
             </Button>
           </div>
         )}
-        {chatsQ.data && filtered.length === 0 && (
+        {chatsQ.data && !pinned.length && !recent.length && (
           <div className="px-4 py-8 text-center">
             {q ? (
               <>
@@ -353,8 +355,6 @@ export function ChatSidebar({
           </div>
         )}
         {(() => {
-          const pinned = filtered.filter((c) => c.pinned);
-          const recent = filtered.filter((c) => !c.pinned);
           const renderRow = (c: ChatRow) => {
             const active = pathname === `/chat/${c.id}`;
             const isRenaming = renamingId === c.id;
@@ -624,12 +624,32 @@ export function ChatSidebar({
   );
 }
 
+// Keep drawer motion from rendering the entire conversation list on each touch.
+const SidebarPanel = memo(ChatSidebar);
+
 export function AuthedShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarState, setSidebarState] = useState<"open" | "closed">("open");
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusSearchToken, setFocusSearchToken] = useState(0);
   const shellNavigate = useNavigate();
+  const closeDrawer = useCallback(() => setMobileOpen(false), []);
+  const collapseSidebar = useCallback(() => setSidebarState("closed"), []);
+  // Authenticated routes are client-rendered. Avoid mounting an invisible
+  // second sidebar and fetching its data before a phone user opens the drawer.
+  const [desktop, setDesktop] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(min-width: 48rem)").matches
+  );
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 48rem)");
+    const sync = () => {
+      setDesktop(media.matches);
+      if (media.matches) setMobileOpen(false);
+    };
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
 
   // Defer the per-user, success-only activity write until the browser is idle.
   useEffect(() => {
@@ -682,7 +702,7 @@ export function AuthedShell({ children }: { children: React.ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       if (!hasMod(e) || e.altKey) return;
       const key = e.key.toLowerCase();
-      const wide = window.innerWidth >= 768;
+      const wide = window.matchMedia("(min-width: 48rem)").matches;
 
       if (key === "k" && !e.shiftKey) {
         e.preventDefault();
@@ -771,16 +791,17 @@ export function AuthedShell({ children }: { children: React.ReactNode }) {
           transform: sidebarState === "open" ? "translateX(0)" : "translateX(-100%)",
         }}
       >
-        <ChatSidebar
-          onClose={() => setSidebarState("closed")}
+        {desktop && <SidebarPanel
+          onClose={collapseSidebar}
           focusSearchToken={focusSearchToken}
-        />
+        />}
       </div>
 
-      {mobileOpen && (
+      {!desktop && mobileOpen && (
         <div
           className="fixed inset-0 z-40 md:hidden"
           role="dialog"
+          data-state="open"
           aria-modal="true"
           aria-label="Navigation"
         >
@@ -796,9 +817,9 @@ export function AuthedShell({ children }: { children: React.ReactNode }) {
             onTouchStart={onTouchStart}
             onTouchMove={onTouchMove}
             onTouchEnd={onTouchEnd}
-            onTouchCancel={onTouchEnd}
+            onTouchCancel={() => { touch.current = null; setDragX(0); }}
           >
-            <ChatSidebar onClose={() => setMobileOpen(false)} />
+            <SidebarPanel onClose={closeDrawer} />
           </div>
         </div>
       )}
@@ -813,7 +834,7 @@ export function AuthedShell({ children }: { children: React.ReactNode }) {
             variant="ghost"
             size="icon"
             onClick={() => {
-              if (window.innerWidth < 768) setMobileOpen(true);
+              if (!desktop) setMobileOpen(true);
               else setSidebarState((prev) => (prev === "open" ? "closed" : "open"));
             }}
             aria-label="Open sidebar"

@@ -24,5 +24,8 @@ export const Route = createFileRoute("/_authenticated")({
 
     throw redirect({ to: "/auth" });
   },
-  component: () => <Outlet />,
+  component: function AccountRoutes() {
+    const { user } = Route.useRouteContext();
+    return <Outlet key={user.id} />;
+  },
 });

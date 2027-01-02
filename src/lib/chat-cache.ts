@@ -124,13 +124,22 @@ export function setUserPrefs(prefs: Partial<UserPrefs>): void {
  * would blow the storage quota for no real gain.
  */
 
+// Invalidate queued saves before clearing storage on logout.
+let draftEpoch = 0;
+export function getDraftEpoch() { return draftEpoch; }
+
 type DraftMap = Record<string, { text: string; at: number }>;
 
 function readDrafts(): DraftMap {
   try {
     if (typeof localStorage === "undefined") return {};
     const raw = localStorage.getItem(DRAFT_KEY);
-    return raw ? (JSON.parse(raw) as DraftMap) : {};
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter(([, value]) => {
+      const entry = value as Partial<DraftMap[string]> | null;
+      return typeof entry?.text === "string" && typeof entry.at === "number";
+    })) as DraftMap;
   } catch {
     return {};
   }
@@ -197,6 +206,7 @@ export function purgeLegacyResponseCache(): void {
  * never theirs. Preferences leak far less, and go with them.
  */
 export function clearLocalUserData(): void {
+  draftEpoch++;
   try {
     if (typeof localStorage === "undefined") return;
     for (const key of [DRAFT_KEY, PREFS_KEY, CACHE_KEY]) localStorage.removeItem(key);

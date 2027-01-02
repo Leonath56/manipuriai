@@ -20,7 +20,7 @@ import { toast } from "sonner";
 import { synthesizeSpeech } from "@/lib/tts.functions";
 import { parseImageMessage, generateImages, parseImageRequest } from "@/lib/image-gen";
 import { ImageResultCard } from "@/components/ImageResultCard";
-import { appendStreamingText, setActiveStream, updateActiveStream, useActiveStream } from "@/lib/active-stream";
+import { beginStream, clearIfCurrent, useActiveStream } from "@/lib/active-stream";
 import { clearDraft, getUserPrefs, setUserPrefs } from "@/lib/chat-cache";
 import { useDraft } from "@/lib/use-draft";
 import { mayekClass } from "@/lib/script";
@@ -57,7 +57,10 @@ export const Route = createFileRoute("/_authenticated/chat/$chatId")({
     // the in-page retry UI instead of the app-wide error screen.
     void context.queryClient.prefetchQuery(chatMessagesQueryOptions(params.chatId));
   },
-  component: ChatView,
+  component: function ChatRoute() {
+    const { chatId } = Route.useParams();
+    return <ChatView key={chatId} />;
+  },
 });
 
 function formatTime(iso?: string) {
@@ -99,7 +102,7 @@ function ChatView() {
   // stream with no way to be stopped, since the second overwrote `abortRef`.
   const inFlightRef = useRef(false);
   const qc = useQueryClient();
-  const active = useActiveStream();
+  const active = useActiveStream(chatId);
 
   // Live subscription + daily-usage snapshot. Drives the Deep Think lock and
   // the "n/8 messages remaining" line for Free users; refreshed after each send.
@@ -146,7 +149,7 @@ function ChatView() {
       (m) => isPersistedMessageId(m.id) && !hiddenIds.includes(m.id),
     ).length;
     if (persistedCount <= activeForChat.baseCount) return;
-    const timer = window.setTimeout(() => setActiveStream(null), 60);
+    const timer = window.setTimeout(() => clearIfCurrent(activeForChat), 60);
     return () => window.clearTimeout(timer);
   }, [activeForChat, messagesQ.data, hiddenIds]);
 
@@ -172,11 +175,19 @@ function ChatView() {
   }, []);
 
 
+  const followFrame = useRef<number | null>(null);
+  const cancelFollow = () => {
+    if (followFrame.current !== null) cancelAnimationFrame(followFrame.current);
+    followFrame.current = null;
+  };
+  useEffect(() => cancelFollow, []);
+
   const checkScroll = () => {
     const container = scrollContainerRef.current;
     if (!container) return;
     const threshold = 80;
     const isAtBottom = container.scrollHeight - container.scrollTop - container.clientHeight <= threshold;
+    if (!isAtBottom) cancelFollow();
     setIsFollowingLatest(isAtBottom);
   };
 
@@ -186,7 +197,9 @@ function ChatView() {
       if (container) {
         // Wait for the new turn and measured tail spacer to enter layout, then
         // pin the scroll container itself (never the browser window) to its end.
-        requestAnimationFrame(() => {
+        if (followFrame.current !== null) return;
+        followFrame.current = requestAnimationFrame(() => {
+          followFrame.current = null;
           container.scrollTop = container.scrollHeight;
         });
       }
@@ -238,7 +251,7 @@ function ChatView() {
     // The carryover block below is the single source of truth for this turn's
     // user bubble + assistant reply. No optimistic rows are pushed into the
     // query cache, so the persisted rows can never render alongside it.
-    setActiveStream({
+    const turn = beginStream({
       chatId,
       timestamp: Date.now(),
       baseCount,
@@ -265,7 +278,7 @@ function ChatView() {
         omitMessageIds: replaceIds,
         signal: controller.signal,
         onChunk: (delta) => {
-          appendStreamingText(delta);
+          turn.append(delta);
         },
       });
 
@@ -307,12 +320,12 @@ function ChatView() {
         // Nothing was generated (stopped instantly, or an empty response). Drop
         // the carryover — leaving it in place with `done: true` and no text left
         // an empty assistant bubble on screen that nothing ever cleared.
-        setActiveStream(null);
+        turn.clear();
       } else {
         // Mark the turn finished. The carryover keeps rendering the completed
         // reply (no blink) and is cleared by the effect above only once the
         // persisted rows for this turn are in the query cache.
-        updateActiveStream({ done: true, streaming: result.reply });
+        turn.update({ done: true, streaming: result.reply });
       }
 
       await Promise.all([
@@ -336,7 +349,7 @@ function ChatView() {
         // losing it to a toast that disappears in four seconds.
         setFailed({ text, images: imgs, message });
       }
-      setActiveStream(null);
+      turn.clear();
       // The server may still have saved a partial turn before the failure.
       await qc.invalidateQueries({ queryKey: ["messages", chatId] });
     } finally {

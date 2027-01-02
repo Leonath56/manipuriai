@@ -13,12 +13,7 @@ import { clearDraft, getUserPrefs, setUserPrefs } from "@/lib/chat-cache";
 import { NEW_CHAT_DRAFT_KEY, useDraft } from "@/lib/use-draft";
 import { mayekClass } from "@/lib/script";
 import { HomeRouteSkeleton } from "@/components/skeletons";
-import {
-  appendStreamingText,
-  setActiveStream,
-  updateActiveStream,
-  useActiveStream,
-} from "@/lib/active-stream";
+import { beginStream, useActiveStream } from "@/lib/active-stream";
 import { chatMessagesQueryOptions } from "@/lib/chat-messages";
 
 export const Route = createFileRoute("/_authenticated/chat/")({
@@ -53,11 +48,13 @@ function NewChat() {
   const inFlightRef = useRef(false);
   const destinationPreloadRef = useRef<{ chatId: string; promise: Promise<unknown> } | null>(null);
   const active = useActiveStream();
+  const ownTurn = useRef<ReturnType<typeof beginStream> | null>(null);
+  useEffect(() => () => { ownTurn.current = null; }, []);
   // Keep the pending preview visible on /chat for the entire stream. The
   // server sends chatId almost immediately, but we intentionally navigate only
   // after the reply finishes; hiding this when chatId arrives made long replies
   // disappear until refresh.
-  const pendingHere = active;
+  const pendingHere = ownTurn.current?.current() ? active : null;
 
   // Live subscription + daily-usage snapshot. Drives the Deep Think lock and
   // the "n/8 messages remaining" line for Free users; refreshed after each send.
@@ -120,11 +117,19 @@ function NewChat() {
   const [isFollowingLatest, setIsFollowingLatest] = useState(true);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
+  const followFrame = useRef<number | null>(null);
+  const cancelFollow = () => {
+    if (followFrame.current !== null) cancelAnimationFrame(followFrame.current);
+    followFrame.current = null;
+  };
+  useEffect(() => cancelFollow, []);
+
   const checkScroll = () => {
     const container = scrollContainerRef.current;
     if (!container) return;
     const threshold = 80;
     const isAtBottom = container.scrollHeight - container.scrollTop - container.clientHeight <= threshold;
+    if (!isAtBottom) cancelFollow();
     setIsFollowingLatest(isAtBottom);
   };
 
@@ -132,7 +137,9 @@ function NewChat() {
     if (isFollowingLatest && pendingHere) {
       const container = scrollContainerRef.current;
       if (container) {
-        requestAnimationFrame(() => {
+        if (followFrame.current !== null) return;
+        followFrame.current = requestAnimationFrame(() => {
+          followFrame.current = null;
           container.scrollTop = container.scrollHeight;
         });
       }
@@ -173,7 +180,7 @@ function NewChat() {
     const stored = text ? (imgTags ? `${imgTags}\n\n${text}` : text) : imgTags;
     const imageRequest = text && sentImages.length === 0 ? parseImageRequest(text) : null;
 
-    setActiveStream({
+    const turn = beginStream({
       chatId: "pending", // Mark as pending to differentiate from null/stale
       timestamp: Date.now(),
       baseCount: 0, // brand-new chat: no persisted rows yet
@@ -185,6 +192,8 @@ function NewChat() {
       done: false,
     });
 
+    ownTurn.current = turn;
+    const canNavigate = () => ownTurn.current === turn && turn.current();
     try {
       // Auto-detect image generation intent (no images attached, text prompt)
       if (imageRequest) {
@@ -197,9 +206,9 @@ function NewChat() {
           style: "none",
         });
         qc.invalidateQueries({ queryKey: ["chats"] });
-        updateActiveStream({ chatId: result.chatId, done: true });
+        turn.update({ chatId: result.chatId, done: true });
         await prepareDestination(result.chatId);
-        navigate({ to: "/chat/$chatId", params: { chatId: result.chatId } });
+        if (canNavigate()) navigate({ to: "/chat/$chatId", params: { chatId: result.chatId } });
         // Destination will clear activeStream once its messages query loads.
         return;
       }
@@ -219,12 +228,12 @@ function NewChat() {
         signal: controller.signal,
         onMeta: (m) => {
           receivedChatId = m.chatId;
-          updateActiveStream({ chatId: m.chatId });
+          turn.update({ chatId: m.chatId });
           void preloadDestination(m.chatId);
         },
         onChunk: (delta) => {
           acc += delta;
-          appendStreamingText(delta);
+          turn.append(delta);
         },
       });
 
@@ -238,27 +247,27 @@ function NewChat() {
         // reply showed placeholder rows that never matched the database.
         qc.invalidateQueries({ queryKey: ["chats"] });
         qc.invalidateQueries({ queryKey: ["subscription-status"] });
-        updateActiveStream({ done: true, chatId: finalChatId, streaming: acc });
+        turn.update({ done: true, chatId: finalChatId, streaming: acc });
         await prepareDestination(finalChatId);
-        navigate({ to: "/chat/$chatId", params: { chatId: finalChatId } });
+        if (canNavigate()) navigate({ to: "/chat/$chatId", params: { chatId: finalChatId } });
       } else if (finalChatId) {
         // The chat row exists but nothing was generated (stopped immediately).
         // Go there anyway so the user isn't stranded, and let the route load
         // whatever the server saved.
-        setActiveStream(null);
         qc.invalidateQueries({ queryKey: ["chats"] });
         await prepareDestination(finalChatId);
-        navigate({ to: "/chat/$chatId", params: { chatId: finalChatId } });
+        if (canNavigate()) navigate({ to: "/chat/$chatId", params: { chatId: finalChatId } });
+        turn.clear();
       } else {
         // No chatId ever arrived, so nothing was saved and there is nowhere to
         // navigate. Clear the pending bubble instead of leaving it stuck.
-        setActiveStream(null);
+        turn.clear();
         if (!result.aborted) {
           setFailed({ text, images: sentImages, message: "Couldn't reach Manipuri AI." });
         }
       }
     } catch (err) {
-      setActiveStream(null);
+      turn.clear();
       setFailed({
         text,
         images: sentImages,

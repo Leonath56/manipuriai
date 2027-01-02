@@ -14,6 +14,9 @@ export type ActiveStream = {
 
 };
 
+// Each send owns its callbacks. A late chunk or error from a previous
+// route must never write to the current preview.
+let owner: symbol | null = null;
 let state: ActiveStream | null = null;
 const listeners = new Set<() => void>();
 
@@ -60,8 +63,24 @@ export function getActiveStream() {
 export function setActiveStream(next: ActiveStream | null) {
   // Drop any queued growth notification for the turn being replaced.
   cancelPendingGrowth();
+  owner = next ? Symbol() : null;
   state = next;
   emit();
+}
+
+export function beginStream(initial: ActiveStream) {
+  setActiveStream(initial);
+  const token = owner;
+  return {
+    current: () => owner === token,
+    append(delta: string) { if (owner === token) appendStreamingText(delta); },
+    update(patch: Partial<ActiveStream>) { if (owner === token) updateActiveStream(patch); },
+    clear() { if (owner === token) setActiveStream(null); },
+  };
+}
+
+export function clearIfCurrent(snapshot: ActiveStream) {
+  if (state === snapshot) setActiveStream(null);
 }
 
 export function updateActiveStream(patch: Partial<ActiveStream>) {
@@ -87,6 +106,6 @@ function subscribe(cb: () => void) {
 // SSR-safe snapshot (server has no active stream)
 const serverSnapshot = () => null as ActiveStream | null;
 
-export function useActiveStream(): ActiveStream | null {
-  return useSyncExternalStore(subscribe, () => state, serverSnapshot);
+export function useActiveStream(chatId?: string): ActiveStream | null {
+  return useSyncExternalStore(subscribe, () => chatId === undefined || state?.chatId === chatId ? state : null, serverSnapshot);
 }

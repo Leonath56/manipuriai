@@ -16,6 +16,8 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 const ReportIssue = lazy(() => import("@/components/ReportIssue").then((m) => ({ default: m.ReportIssue })));
 import { supabase } from "@/integrations/supabase/client";
+import { clearLocalUserData } from "@/lib/chat-cache";
+import { setActiveStream } from "@/lib/active-stream";
 import { isClientAbort } from "@/lib/client-abort";
 
 
@@ -259,7 +261,19 @@ function RootComponent() {
   const hideReport = pathname.startsWith("/chat") || pathname.startsWith("/try");
 
   useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+    let account: string | null = null;
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      const next = session?.user.id ?? null;
+      const switched = account !== null && next !== null && next !== account;
+      const sameAccount = account !== null && account === next;
+      account = next;
+      if (event === "SIGNED_OUT" || switched) {
+        setActiveStream(null);
+        clearLocalUserData();
+        queryClient.clear();
+      }
+      // Supabase can re-announce the same session when focus returns.
+      if (event === "SIGNED_IN" && sameAccount) return;
       // INITIAL_SESSION and TOKEN_REFRESHED are routine background events.
       // Invalidating the router for either remounts the active chat and makes
       // the whole page visibly flash after a streamed response.
@@ -270,7 +284,6 @@ function RootComponent() {
       
       if (event === "SIGNED_OUT") {
         router.invalidate();
-        queryClient.clear();
       }
     });
     return () => sub.subscription.unsubscribe();
