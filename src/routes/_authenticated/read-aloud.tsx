@@ -1,4 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { Lock, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useState, useEffect, useRef } from "react";
 import { AuthedShell } from "@/components/AuthedShell";
 import { useMayekVoice, mayek } from "@/lib/use-mayek-voice";
@@ -19,7 +22,8 @@ function Studio() {
   const text = example ?? draft;
   const [gender, setGender] = useState<"male" | "female">("male");
   const [steps, setSteps] = useState<8 | 16 | 32>(32);
-  const { play, stop, status, wav, progress } = useMayekVoice();
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const { play, stop, status, wav, progress } = useMayekVoice(() => setUpgradeOpen(true));
   const [speed,setSpeed] = useState(1);
   const [savedSpeed,setSavedSpeed] = useState(1);
   const [elapsed,setElapsed] = useState(0);
@@ -124,5 +128,24 @@ function Studio() {
         </section>
       </div>
     </main>
+    <Dialog open={upgradeOpen} onOpenChange={setUpgradeOpen}>
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-3rem)] max-w-md gap-0 overflow-y-auto rounded-2xl border-white/10 bg-neutral-950 p-6 text-center text-white sm:rounded-2xl sm:p-8">
+        <div className="mx-auto mb-4 grid size-12 place-items-center rounded-full bg-primary/20 text-primary">
+          <Lock aria-hidden="true" className="size-6" />
+        </div>
+        <DialogTitle className="mb-2 font-display text-2xl font-bold">Unlock voice generation</DialogTitle>
+        <DialogDescription className="mb-6 text-sm text-white/70">
+          Upgrade to Pro or Max to generate natural Meiteilon speech and download the audio.
+        </DialogDescription>
+        <Button asChild className="h-11 w-full gap-2">
+          <Link to="/plans"><Sparkles aria-hidden="true" className="size-4" /> Upgrade to Pro</Link>
+        </Button>
+        <DialogClose asChild>
+          <Button variant="ghost" className="mt-2 h-11 w-full text-white/70 hover:bg-white/10 hover:text-white">
+            Back to Studio
+          </Button>
+        </DialogClose>
+      </DialogContent>
+    </Dialog>
   </AuthedShell>;
 }

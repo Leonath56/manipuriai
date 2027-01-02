@@ -8,7 +8,7 @@ import { voiceChunk, recording } from "./voice-wav";
 export const mayek = /[ꯀ-ꯚꫠ-ꫪ]/u;
 let cancelPrevious: (() => void) | undefined;
 
-export function useMayekVoice() {
+export function useMayekVoice(onUpgradeRequired?: () => void) {
   const request = useServerFn(synthesizeSpeech);
   const active = useRef<AudioContext | null>(null);
   const [status, setStatus] = useState("");
@@ -48,7 +48,13 @@ export function useMayekVoice() {
         setStatus("Generating " + (i+1) + " of " + chunks.length);
         const result = await request({ data: { text: part, gender, steps } });
         if (active.current !== ctx) return;
-        if (!result.audio) throw new Error("Manipuri voice requires Pro or Max.");
+        if (result.fallback && result.reason === "free_plan") {
+          if (!onUpgradeRequired) throw new Error("Manipuri voice requires Pro or Max.");
+          stop();
+          onUpgradeRequired();
+          return;
+        }
+        if (!result.audio) throw new Error("Voice generation unavailable. Please try again.");
         const bytes = voiceChunk(Uint8Array.from(atob(result.audio), c => c.charCodeAt(0)), speed);
         if (download) parts.push(bytes);
         const buffer = await ctx.decodeAudioData(bytes.slice().buffer);

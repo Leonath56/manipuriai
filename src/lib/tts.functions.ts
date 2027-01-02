@@ -15,10 +15,14 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     // Paid-only: TTS is Pro/Max. Free plan falls back to browser speechSynthesis.
     // The effective plan downgrades an expired subscription, so paid voice
-    // stops when the subscription does. Any lookup failure counts as Free.
+    // stops when the subscription does. Lookup failures never grant access.
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: rows } = await supabaseAdmin.rpc("get_effective_plan", { _user_id: context.userId });
+    const { data: rows, error: planError } = await supabaseAdmin.rpc("get_effective_plan", { _user_id: context.userId });
     const row = Array.isArray(rows) ? rows[0] : rows;
+    // A failed lookup must not prompt a paying Studio user to upgrade.
+    if (data.steps && (planError || !row?.plan)) {
+      throw new Error("Could not verify your plan. Please try again.");
+    }
     if (!hasPaidVoice(row?.plan)) {
       return { audio: null, mime: null, fallback: true as const, reason: "free_plan" };
     }
