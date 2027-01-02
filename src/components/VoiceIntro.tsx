@@ -27,7 +27,7 @@ export function VoiceIntro({ signedIn = false }: { signedIn?: boolean }) {
       <VoiceIcon className="size-7 shrink-0 text-gold" />
       <span className="min-w-0">
         <span className="block text-sm font-semibold leading-5 text-foreground sm:text-base">Natural Meiteilon voice</span>
-        <span className="block text-xs leading-5 text-muted-foreground">Downloadable audio · 2 free tries</span>
+        <span className="block text-xs leading-5 text-muted-foreground">Downloadable audio{!signedIn && " · 2 free tries"}</span>
       </span>
       <VoiceBadge />
       <ChevronRight aria-hidden="true" className="hidden size-4 shrink-0 text-gold sm:block" />
