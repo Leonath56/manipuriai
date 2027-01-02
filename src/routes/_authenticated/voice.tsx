@@ -7,6 +7,7 @@ import { X, Lock, Sparkles, Volume2, VolumeX, Mic, MicOff } from "lucide-react";
 import { streamChat } from "@/lib/chat-stream";
 import { useServerFn } from "@tanstack/react-start";
 import { synthesizeSpeech } from "@/lib/tts.functions";
+import { romanSpeech } from "@/lib/roman-speech";
 import { preprocessAudio } from "@/lib/audio-preprocess";
 import { toast } from "sonner";
 import { usePlan } from "@/components/PaidFeatureGate";
@@ -76,6 +77,9 @@ function VoiceMode() {
   const abortRef = useRef<AbortController | null>(null);
   const stoppedRef = useRef(false);
   const turnIdRef = useRef(0);
+  const options = useRef({ gender, isMuted, isMicMuted });
+  options.current = { gender, isMuted, isMicMuted };
+  const utterance = useRef<SpeechSynthesisUtterance | null>(null);
   const langRef = useRef<Lang>("auto");
   useEffect(() => { langRef.current = lang; }, [lang]);
 
@@ -100,6 +104,11 @@ function VoiceMode() {
   }, []);
 
   const stopSpeaking = useCallback(() => {
+    if (utterance.current) {
+      utterance.current.onend = utterance.current.onerror = null;
+      utterance.current = null;
+      window.speechSynthesis.cancel();
+    }
     const el = audioElRef.current;
     audioElRef.current = null;
     if (el) {
@@ -127,15 +136,19 @@ function VoiceMode() {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
+      if (stoppedRef.current || streamRef.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       streamRef.current = stream;
       const ctx = new AudioContext();
       audioCtxRef.current = ctx;
       
-      // Explicitly sync tracks with the current isMicMuted state
+      // Apply the latest mute setting to each new recording.
       stream.getAudioTracks().forEach(track => { 
-        track.enabled = !isMicMuted; 
+        track.enabled = !options.current.isMicMuted;
       });
-      setIsHardwareMuted(isMicMuted);
+      setIsHardwareMuted(options.current.isMicMuted);
 
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -151,12 +164,13 @@ function VoiceMode() {
       chunksRef.current = [];
       rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunksRef.current.push(e.data); };
       rec.onstop = async () => {
+        if (stoppedRef.current || recorderRef.current !== rec) return;
         const blob = new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" });
         chunksRef.current = [];
         cleanupMic();
         
         // If mic is muted, we don't process the audio
-        if (isMicMuted) {
+        if (options.current.isMicMuted) {
           // Reset spokeRef and start fresh
           spokeRef.current = false;
           if (!stoppedRef.current) startListening();
@@ -189,7 +203,7 @@ function VoiceMode() {
         const SPEAK_THRESHOLD = 0.025;
         const SILENCE_MS = 2800;
         const now = performance.now();
-        if (rms > SPEAK_THRESHOLD && !isMicMuted) {
+        if (rms > SPEAK_THRESHOLD && !options.current.isMicMuted) {
           spokeRef.current = true;
           silenceStartRef.current = performance.now(); // reset silence start when speaking
         } else if (spokeRef.current) {
@@ -200,7 +214,7 @@ function VoiceMode() {
               return;
             }
           }
-        } else if (isMicMuted) {
+        } else if (options.current.isMicMuted) {
           // If muted and hasn't spoken yet, just keep the timer at null
           silenceStartRef.current = null;
         }
@@ -230,10 +244,15 @@ function VoiceMode() {
         : (blob.type.includes("mp4") ? "mp4" : blob.type.includes("mpeg") ? "mp3" : "webm");
       fd.append("file", processed, `recording.${ext}`);
       fd.append("language", langRef.current);
+      if (stoppedRef.current || myTurn !== turnIdRef.current) return;
+      fd.append("source", "voice");
+      const controller = new AbortController();
+      abortRef.current = controller;
       const tRes = await fetch("/api/transcribe", {
-        method: "POST", headers: { Authorization: `Bearer ${token}` }, body: fd,
+        method: "POST", headers: { Authorization: `Bearer ${token}` }, body: fd, signal: controller.signal,
       });
       const tJson = await tRes.json().catch(() => ({}));
+      if (stoppedRef.current || myTurn !== turnIdRef.current) return;
       if (!tRes.ok) throw new Error(tJson.error || `Transcribe failed (${tRes.status})`);
       const userText: string = (tJson.text ?? "").trim();
       if (!userText) {
@@ -243,7 +262,6 @@ function VoiceMode() {
       }
       setTranscript(userText);
 
-      abortRef.current = new AbortController();
       let acc = "";
       const { reply: full, aborted } = await streamChat({
         chatId: chatIdRef.current,
@@ -251,7 +269,7 @@ function VoiceMode() {
         language: langRef.current,
         mode: "instant",
         source: "voice",
-        signal: abortRef.current.signal,
+        signal: controller.signal,
         onMeta: (m) => { chatIdRef.current = m.chatId; },
         onChunk: (d) => { acc += d; setReply(acc); },
       });
@@ -264,40 +282,31 @@ function VoiceMode() {
         return;
       }
       setStatus("speaking");
-      const audio = await tts({ data: { text: speak, gender } });
-      if (stoppedRef.current || myTurn !== turnIdRef.current) return;
-      if (isMuted) {
-        // If muted, we don't play the audio, but we need to transition back to idle/listening
-        // so the conversation can continue. We'll wait a brief moment to simulate the "thought" finishing.
-        setTimeout(() => {
-          if (myTurn === turnIdRef.current) {
-            setStatus("idle");
-            if (!stoppedRef.current) startListening();
-          }
-        }, 1500);
-        return;
-      }
-      // Ensure no prior audio is still around (defensive against overlap)
       stopSpeaking();
+      const finish = () => {
+        if (stoppedRef.current || myTurn !== turnIdRef.current) return;
+        stopSpeaking();
+        setStatus("idle");
+        void startListening();
+      };
+      if (options.current.isMuted) return finish();
 
-      // Server returned no audio (credits exhausted / rate limit / no key) —
-      // fall back to the browser's built-in speech synthesis so the app keeps working.
-      if (!audio.audio || !audio.mime) {
-        if (typeof window !== "undefined" && "speechSynthesis" in window) {
-          const utter = new SpeechSynthesisUtterance(speak);
-          utter.rate = 0.95;
-          utter.pitch = gender === "male" ? 0.9 : 1.1;
-          utter.onend = () => {
-            if (myTurn !== turnIdRef.current) return;
-            setStatus("idle");
-            if (!stoppedRef.current) startListening();
-          };
-          utter.onerror = utter.onend;
-          window.speechSynthesis.speak(utter);
-        } else {
-          setStatus("idle");
-          if (!stoppedRef.current) startListening();
-        }
+      const mayekText = /[ꯀ-ꯚꫠ-ꫪ]/u.test(speak) ? speak : romanSpeech(speak);
+      const audio = mayekText && /[ꯀ-ꯚꫠ-ꫪ]/u.test(mayekText)
+        ? await tts({ data: { text: mayekText, gender: options.current.gender, steps: 8, voiceMode: true } })
+        : null;
+      if (stoppedRef.current || myTurn !== turnIdRef.current) return;
+      if (options.current.isMuted) return finish();
+
+      if (!audio?.audio || !audio.mime) {
+        if (!("speechSynthesis" in window)) throw new Error("Device speech is unavailable.");
+        const utter = new SpeechSynthesisUtterance(speak);
+        utterance.current = utter;
+        utter.lang = langRef.current === "en" || !mayekText ? "en-IN" : "mni-IN";
+        utter.rate = 0.95;
+        utter.pitch = options.current.gender === "male" ? 0.9 : 1.1;
+        utter.onend = utter.onerror = finish;
+        window.speechSynthesis.speak(utter);
         return;
       }
 
@@ -307,39 +316,34 @@ function VoiceMode() {
       audioUrlRef.current = url;
       const el = new Audio(url);
       audioElRef.current = el;
-      el.onended = () => {
-        if (myTurn !== turnIdRef.current) return;
-        stopSpeaking();
-        if (!stoppedRef.current) startListening();
-      };
-      el.onerror = () => {
-        if (myTurn !== turnIdRef.current) return;
-        stopSpeaking();
-        if (!stoppedRef.current) startListening();
-      };
-      await el.play().catch(() => {});
+      el.onended = el.onerror = finish;
+      await el.play();
     } catch (e) {
+      if (stoppedRef.current || myTurn !== turnIdRef.current) return;
+      stopSpeaking();
       const msg = e instanceof Error ? e.message : "Something went wrong";
       setError(msg);
       toast.error(msg);
       setStatus("idle");
       // Auto-recover: try to listen again after a small delay
-      setTimeout(() => { if (!stoppedRef.current) startListening(); }, 800);
+      setTimeout(() => { if (!stoppedRef.current && myTurn === turnIdRef.current) startListening(); }, 800);
     }
   }, [startListening, stopSpeaking, tts]);
 
-  // Auto-start on mount
+  // Do not open the microphone behind the upgrade screen.
+  const allowed = !planLoading && (plan === "pro" || plan === "max");
   useEffect(() => {
+    if (!allowed) return;
     stoppedRef.current = false;
     startListening();
     return () => {
       stoppedRef.current = true;
+      turnIdRef.current++;
       abortRef.current?.abort();
       cleanupMic();
       stopSpeaking();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [allowed, startListening, cleanupMic, stopSpeaking]);
 
   const onOrbTap = () => {
     if (status === "speaking") {
@@ -384,7 +388,8 @@ function VoiceMode() {
 
   const scale = 1 + (status === "listening" ? level * 0.6 : status === "speaking" ? 0.15 : 0);
 
-  if (!planLoading && plan !== "pro" && plan !== "max") {
+  if (planLoading) return <VoicePageSkeleton />;
+  if (!allowed) {
     return (
       <div className="fixed inset-0 z-50 grid place-items-center bg-gradient-to-b from-neutral-950 to-black p-6 text-white">
         <div className="max-w-md rounded-2xl border border-white/10 bg-white/5 p-8 text-center backdrop-blur">
@@ -458,7 +463,10 @@ function VoiceMode() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => setIsMuted(!isMuted)}
+            onClick={() => {
+              setIsMuted(!isMuted);
+              if (!isMuted && status === "speaking") onOrbTap();
+            }}
             className="text-white hover:bg-white/10"
             aria-label={isMuted ? "Unmute voice" : "Mute voice"}
             title={isMuted ? "Unmute voice" : "Mute voice"}

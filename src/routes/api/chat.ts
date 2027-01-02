@@ -5,7 +5,7 @@ import { PLAN_LIMITS, todayIst, type Plan } from "@/lib/plans";
 import { parseImageRequest } from "@/lib/image-intent";
 import { imageCreditPeriod, imageGenerationPlanError } from "@/lib/image-access";
 import { validateImageInputs } from "@/lib/image-input";
-import { fetchChatCompletion, fetchLegacyChatCompletion, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
+import { fetchChatCompletion, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
 import { getActiveMcpServers, listMcpTools, callAuthorizedMcpTool } from "@/lib/mcp-client.server";
 import { hasPaidVoice, conversationTurns } from "@/lib/security-policy";
 import { resolveReplyLanguage, resolveTextReplyLanguage, textLanguageContract } from "@/lib/reply-language";
@@ -478,7 +478,8 @@ export const Route = createFileRoute("/api/chat")({
             return new Response("Chat not found", { status: 404 });
           }
 
-          const imageRequest = !hasImages && body.message ? parseImageRequest(body.message) : null;
+          // Spoken requests must never enter the paid image gateway.
+          const imageRequest = textChat && !hasImages && body.message ? parseImageRequest(body.message) : null;
           if (imageRequest) {
             if (!(await chatOwnedPromise)) {
               await refundQuota();
@@ -697,7 +698,7 @@ export const Route = createFileRoute("/api/chat")({
                 // Think mode: keep the smart query rewrite for better recall.
                 const q = await decideWebSearch(
                   body.message,
-                  body.source === "voice" ? fetchLegacyChatCompletion : fetchChatCompletion,
+                  fetchChatCompletion,
                   true,
                   { userId, mode: body.mode, source: body.source === "voice" ? "voice" : "chat" },
                 );
@@ -856,7 +857,7 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
 
           const legacyModelId = hasImages ? VISION_MODEL_BY_MODE[body.mode] : MODEL_BY_MODE[body.mode];
           const modelId = body.source === "voice" ? legacyModelId : body.mode === "instant" ? "google/gemini-3.8-flash" : "google/gemini-3.1-pro-preview";
-          const complete = body.source === "voice" ? fetchLegacyChatCompletion : fetchChatCompletion;
+          const complete = fetchChatCompletion;
 
           const finalChatId = chatId;
           const encoder = new TextEncoder();

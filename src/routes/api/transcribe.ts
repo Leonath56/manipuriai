@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
-import { chatCompletionsEndpoint, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
+import { fetchChatCompletion, chatCompletionsEndpoint, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
 
 /*
  * Upper bound on an uploaded clip. There was only a *minimum* (512 bytes), so
@@ -75,7 +75,8 @@ export const Route = createFileRoute("/api/transcribe")({
           // AND auto-detect through Gemini chat completions with audio input —
           // it handles Meiteilon much better and can output romanized Latin or
           // Meitei Mayek, and also transcribes English cleanly.
-          const useGemini = language === "mni" || language === "mni-mtei" || language === "auto";
+          const voiceMode = form.get("source") === "voice";
+          const useGemini = voiceMode || language === "mni" || language === "mni-mtei" || language === "auto";
           if (useGemini) {
             const buf = new Uint8Array(await file.arrayBuffer());
             let bin = "";
@@ -89,7 +90,10 @@ export const Route = createFileRoute("/api/transcribe")({
 
             let sysPrompt: string;
             let userText: string;
-            if (language === "mni-mtei") {
+            if (language === "en") {
+              sysPrompt = "Transcribe spoken English exactly, without commentary or translation. Return an empty string for silence.";
+              userText = "Return only the English transcript.";
+            } else if (language === "mni-mtei") {
               sysPrompt = "You are a precise transcriber for Meiteilon (Manipuri). Transcribe the audio EXACTLY as spoken in Manipuri using Meitei Mayek script (ꯃꯤꯇꯩ ꯃꯌꯦꯛ). Do NOT translate. Do NOT add commentary, quotes, or explanations. Output ONLY the transcript. If audio is silent or unintelligible, output an empty string.";
               userText = "Transcribe this Manipuri audio in Meitei Mayek script. Output only the transcript.";
             } else if (language === "mni") {
@@ -101,16 +105,8 @@ export const Route = createFileRoute("/api/transcribe")({
               userText = "Transcribe this audio in the spoken language (Manipuri in romanized Latin, or English). Output only the transcript.";
             }
 
-            const ep = chatCompletionsEndpoint("google/gemini-2.5-flash");
-            const res = await fetch(ep.url, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${ep.apiKey}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                model: ep.model,
-                messages: [
+            const payload = {
+              messages: [
                   { role: "system", content: sysPrompt },
                   {
                     role: "user",
@@ -119,9 +115,22 @@ export const Route = createFileRoute("/api/transcribe")({
                       { type: "input_audio", input_audio: { data: b64, format: audioFmt } },
                     ],
                   },
-                ],
-              }),
-            });
+              ],
+            };
+            // Voice Mode stays on the direct Gemini key, including on quota errors.
+            // Ordinary composer dictation retains its existing provider.
+            const model = "google/gemini-2.5-flash";
+            let res: Response;
+            if (voiceMode) {
+              res = await fetchChatCompletion(model, payload, { signal: request.signal });
+            } else {
+              const ep = chatCompletionsEndpoint(model);
+              res = await fetch(ep.url, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${ep.apiKey}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ model: ep.model, ...payload }),
+              });
+            }
             if (!res.ok) {
               const err = await res.text().catch(() => "");
               return new Response(JSON.stringify({ error: err || `Transcription failed (${res.status})` }), {

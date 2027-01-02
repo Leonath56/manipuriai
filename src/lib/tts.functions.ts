@@ -20,6 +20,7 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data) =>
     z.object({
+      voiceMode: z.boolean().optional(),
       studioTrial: z.boolean().optional(),
       text: z.string().min(1).max(4000),
       steps: z.union([z.literal(8), z.literal(16), z.literal(32)]).optional(),
@@ -66,6 +67,8 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
       return { audio: (await synthesize()).toString("base64"), mime: "audio/wav", fallback: false as const };
     }
 
+    // Only the Meiteilon server above may synthesize a Voice Mode reply.
+    if (data.voiceMode) return { audio: null, mime: null, fallback: true as const, reason: "device_voice" };
     const apiKey = process.env.LOVABLE_API_KEY;
     if (!apiKey) {
       // No key on this deployment — tell the client to use its browser speechSynthesis.
