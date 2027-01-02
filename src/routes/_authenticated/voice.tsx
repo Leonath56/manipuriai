@@ -9,7 +9,6 @@ import { useServerFn } from "@tanstack/react-start";
 import { synthesizeSpeech } from "@/lib/tts.functions";
 import { romanSpeech } from "@/lib/roman-speech";
 import { preprocessAudio } from "@/lib/audio-preprocess";
-import { toast } from "sonner";
 import { usePlan } from "@/components/PaidFeatureGate";
 import { VoicePageSkeleton } from "@/components/skeletons";
 
@@ -323,10 +322,8 @@ function VoiceMode() {
       stopSpeaking();
       const msg = e instanceof Error ? e.message : "Something went wrong";
       setError(msg);
-      toast.error(msg);
       setStatus("idle");
-      // Auto-recover: try to listen again after a small delay
-      setTimeout(() => { if (!stoppedRef.current && myTurn === turnIdRef.current) startListening(); }, 800);
+      // Keep the error visible and wait for an explicit tap before recording again.
     }
   }, [startListening, stopSpeaking, tts]);
 

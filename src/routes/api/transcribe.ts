@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
-import { fetchChatCompletion, chatCompletionsEndpoint, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
+import { transcribeVoice } from "@/lib/voice-transcription.server";
+import { chatCompletionsEndpoint, lovableOnlyEndpoint } from "@/lib/ai-provider.server";
 
 /*
  * Upper bound on an uploaded clip. There was only a *minimum* (512 bytes), so
@@ -78,16 +79,6 @@ export const Route = createFileRoute("/api/transcribe")({
           const voiceMode = form.get("source") === "voice";
           const useGemini = voiceMode || language === "mni" || language === "mni-mtei" || language === "auto";
           if (useGemini) {
-            const buf = new Uint8Array(await file.arrayBuffer());
-            let bin = "";
-            for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
-            const b64 = btoa(bin);
-            const audioFmt = ext === "mp3" ? "mp3"
-              : ext === "wav" ? "wav"
-              : ext === "mp4" ? "m4a"
-              : ext === "ogg" ? "ogg"
-              : "webm";
-
             let sysPrompt: string;
             let userText: string;
             if (language === "en") {
@@ -105,6 +96,18 @@ export const Route = createFileRoute("/api/transcribe")({
               userText = "Transcribe this audio in the spoken language (Manipuri in romanized Latin, or English). Output only the transcript.";
             }
 
+            if (voiceMode) return await transcribeVoice(file, sysPrompt, request.signal);
+
+            const buf = new Uint8Array(await file.arrayBuffer());
+            let bin = "";
+            for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+            const b64 = btoa(bin);
+            const audioFmt = ext === "mp3" ? "mp3"
+              : ext === "wav" ? "wav"
+              : ext === "mp4" ? "m4a"
+              : ext === "ogg" ? "ogg"
+              : "webm";
+
             const payload = {
               messages: [
                   { role: "system", content: sysPrompt },
@@ -117,20 +120,12 @@ export const Route = createFileRoute("/api/transcribe")({
                   },
               ],
             };
-            // Voice Mode stays on the direct Gemini key, including on quota errors.
-            // Ordinary composer dictation retains its existing provider.
-            const model = "google/gemini-2.5-flash";
-            let res: Response;
-            if (voiceMode) {
-              res = await fetchChatCompletion(model, payload, { signal: request.signal });
-            } else {
-              const ep = chatCompletionsEndpoint(model);
-              res = await fetch(ep.url, {
-                method: "POST",
-                headers: { Authorization: `Bearer ${ep.apiKey}`, "Content-Type": "application/json" },
-                body: JSON.stringify({ model: ep.model, ...payload }),
-              });
-            }
+            const ep = chatCompletionsEndpoint("google/gemini-2.5-flash");
+            const res = await fetch(ep.url, {
+              method: "POST",
+              headers: { Authorization: `Bearer ${ep.apiKey}`, "Content-Type": "application/json" },
+              body: JSON.stringify({ model: ep.model, ...payload }),
+            });
             if (!res.ok) {
               const err = await res.text().catch(() => "");
               return new Response(JSON.stringify({ error: err || `Transcription failed (${res.status})` }), {

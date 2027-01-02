@@ -60,17 +60,6 @@ function mayNeedMcpTools(message: string): boolean {
 // and the public trial route can never drift apart.
 
 
-const MODEL_BY_MODE = {
-  instant: "google/gemini-3.7-flash",
-  think: "google/gemini-3.1-pro-preview",
-} as const;
-
-// Vision-capable models used when images are attached
-const VISION_MODEL_BY_MODE = {
-  instant: "google/gemini-3.7-flash",
-  think: "google/gemini-3.1-pro-preview",
-} as const;
-
 function imageSizeFor(aspect: "1:1" | "16:9" | "9:16") {
   if (aspect === "16:9") return "1536x1024";
   if (aspect === "9:16") return "1024x1536";
@@ -855,8 +844,9 @@ Reply in fluent natural English. Do not add Manipuri greetings or fillers unless
             { role: "user", content: finalUserContent },
           ];
 
-          const legacyModelId = hasImages ? VISION_MODEL_BY_MODE[body.mode] : MODEL_BY_MODE[body.mode];
-          const modelId = body.source === "voice" ? legacyModelId : body.mode === "instant" ? "google/gemini-3.8-flash" : "google/gemini-3.1-pro-preview";
+          const modelId = body.source === "voice"
+            ? (body.mode === "instant" ? "google/gemini-flash-latest" : "google/gemini-pro-latest")
+            : (body.mode === "instant" ? "google/gemini-3.8-flash" : "google/gemini-3.1-pro-preview");
           const complete = fetchChatCompletion;
 
           const finalChatId = chatId;
