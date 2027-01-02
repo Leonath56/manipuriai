@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { getVoiceAllowance } from "@/lib/tts.functions";
 import { FREE_VOICE_CHARACTERS, voiceLength } from "@/lib/voice-trial";
-import { Lock, Sparkles } from "lucide-react";
+import { Download, Lock, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -162,7 +162,10 @@ function Studio() {
               disabled={!!status || remaining === undefined || overLimit || (remaining !== 0 && !mayek.test(text))} onClick={generate}>{working ? "Generating…" : "Generate speech"}</button>
             <button className="rounded-xl border px-5 py-3 disabled:opacity-50" disabled={!status} onClick={stop}>Stop</button>
             <a href={wav || undefined} download={"manipuri-"+savedSpeed.toFixed(2)+"x.wav"} aria-disabled={!wav}
-              className={"rounded-xl border px-4 py-3 font-medium "+(wav ? "border-emerald-400 bg-emerald-400/10 hover:underline" : "pointer-events-none opacity-40")}>Download WAV</a>
+              className={"inline-flex items-center gap-2 rounded-xl border px-4 py-3 font-medium "+(wav ? "border-emerald-400 bg-emerald-400/10 hover:underline" : "pointer-events-none opacity-40")}>
+              <Download aria-hidden="true" className="size-4 shrink-0" />
+              Download Audio
+            </a>
           </div>
           {progress.total > 0 && <div className="space-y-2">
             <div className="flex flex-wrap justify-between gap-2 text-sm tabular-nums">
